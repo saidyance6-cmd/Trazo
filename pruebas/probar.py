@@ -163,6 +163,10 @@ class App(unittest.TestCase):
             g = QPainter(b)
             g.drawImage(0, 0, q.render(i, a.size()))
             g.end()
+            if diferencia(a, b) >= 15 and os.environ.get("TRAZO_FALLOS"):     # para verlas en GitHub
+                os.makedirs(os.environ["TRAZO_FALLOS"], exist_ok=True)
+                for nombre, im in (("trazo", d.imagen(i, None, 144)), ("pdf", q.render(i, a.size() * 2))):
+                    im.save(os.path.join(os.environ["TRAZO_FALLOS"], f"{app.platformName()}-pag{i + 1}-{nombre}.png"))
             self.assertLess(diferencia(a, b), 15, f"página {i + 1}")
             self.assertGreater(diferencia(a, b.copy(6, 6, b.width(), b.height())), 60, "la prueba no notaría un descuadre")
         q.close()
