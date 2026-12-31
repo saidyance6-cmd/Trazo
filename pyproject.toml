@@ -1,0 +1,25 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "trazo-apuntes"
+description = "Apuntes a mano sobre PDF, con reconocimiento de figuras y simulacros con tiempo"
+readme = "README.md"
+license = "MIT"
+authors = [{ name = "yanxi" }]
+requires-python = ">=3.10"
+dependencies = ["PySide6>=6.7", "numpy>=1.26", "pikepdf>=9"]
+dynamic = ["version"]
+
+[project.gui-scripts]
+trazo = "trazo.ventana:main"
+
+[tool.setuptools]
+packages = ["trazo"]
+
+[tool.setuptools.package-data]
+trazo = ["*.svg"]
+
+[tool.setuptools.dynamic]
+version = { attr = "trazo.__version__" }
