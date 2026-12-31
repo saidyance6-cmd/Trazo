@@ -4,6 +4,12 @@ Apuntes a mano sobre PDF para **Linux, Windows y macOS**, con reconocimiento de 
 
 *Handwritten notes on PDFs with shape recognition and timed practice exams. The interface is in Spanish.*
 
+[![Descargar para Windows](https://img.shields.io/badge/Descargar-Windows-0078D4?style=for-the-badge)](https://github.com/saidyance6-cmd/Trazo/releases/latest/download/Trazo-Windows.zip)
+[![Descargar para macOS](https://img.shields.io/badge/Descargar-Mac-444444?style=for-the-badge)](https://github.com/saidyance6-cmd/Trazo/releases/latest/download/Trazo-macOS.zip)
+[![Descargar para Linux](https://img.shields.io/badge/Descargar-Linux-E95420?style=for-the-badge)](https://github.com/saidyance6-cmd/Trazo/releases/latest/download/Trazo-Linux.tar.gz)
+
+Descomprime el archivo y abre **Trazo**. No hace falta instalar nada más. En Mac necesitas chip Apple (M1 o más nuevo).
+
 ![Trazo con una hoja de ejercicios](recursos/captura.png)
 
 ## Qué hace
@@ -28,7 +34,7 @@ Apuntes a mano sobre PDF para **Linux, Windows y macOS**, con reconocimiento de 
 ./instalar.sh --quitar   # lo desinstala; no borra tus apuntes
 ```
 
-**Windows y macOS:** baja el archivo de tu sistema desde *Releases*, descomprímelo y abre Trazo. Como no está firmado, el sistema avisará que el desarrollador es desconocido.
+**Windows y macOS:** usa los botones de arriba, descomprime el archivo y abre Trazo. Como no está firmado, el sistema avisará que el desarrollador es desconocido.
 
 **Con Python 3.10 o más nuevo**, en cualquiera de los tres:
 
