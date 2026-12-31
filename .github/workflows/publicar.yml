@@ -16,7 +16,7 @@ jobs:
     timeout-minutes: 30
     env:
       PYTHONUTF8: "1"
-      QT_QPA_PLATFORM: offscreen
+      QT_QPA_PLATFORM: ${{ matrix.os == 'windows-latest' && 'windows' || 'offscreen' }}   # en Windows, offscreen no tiene letras
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
