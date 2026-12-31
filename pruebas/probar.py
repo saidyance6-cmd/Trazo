@@ -1,9 +1,12 @@
 """Pruebas de Trazo en Linux, Windows y macOS:  python pruebas/probar.py"""
+import ast
 import faulthandler
 import gzip
+import json
 import math
 import os
 import random
+import re
 import shutil
 import subprocess
 import sys
@@ -19,14 +22,14 @@ sys.path[:0] = [os.path.dirname(AQUI), AQUI]
 def cargar():
     """Las importaciones van aquí: el proceso del PDF también lee este archivo al arrancar."""
     global QApplication, QColor, QEvent, QImage, QPainter, QMouseEvent, QPdfDocument, QPoint, QPointF, QPointingDevice, QTabletEvent, QTest, Qt
-    global QMessageBox, QTimer, Documento, Tema, Ventana, crear_pdf, pdf_con_cajas, nuevo_texto, Trazo, app, plataforma, reconocer, simulacro, tmp, ventana
+    global QMessageBox, QTimer, QWidget, idioma, Documento, Tema, Ventana, crear_pdf, pdf_con_cajas, nuevo_texto, Trazo, app, plataforma, reconocer, simulacro, tmp, ventana
     from PySide6.QtCore import QEvent, QPoint, QPointF, Qt, QTimer
     from PySide6.QtGui import QColor, QImage, QMouseEvent, QPainter, QPointingDevice, QTabletEvent
     from PySide6.QtPdf import QPdfDocument
     from PySide6.QtTest import QTest
-    from PySide6.QtWidgets import QApplication, QMessageBox
+    from PySide6.QtWidgets import QApplication, QMessageBox, QWidget
     from ejemplo import crear_pdf, pdf_con_cajas
-    from trazo import plataforma, simulacro, ventana
+    from trazo import idioma, plataforma, simulacro, ventana
     from trazo.documento import Documento, Trazo, nuevo_texto
     from trazo.formas import reconocer
     from trazo.ventana import Tema, Ventana
@@ -80,6 +83,98 @@ class Figuras(unittest.TestCase):
     def test_no_toca_letras(self):
         self.assertIsNone(reconocer([(x / 9, y / 9) for x, y in self.CASOS["círculo"]]))
         self.assertIsNone(reconocer([(300 + i * .5 * math.cos(i / 8), 300 + i * .5 * math.sin(i / 8)) for i in range(200)]))
+
+
+class Idioma(unittest.TestCase):
+    def tearDown(self):
+        idioma.poner(app, "es")
+
+    def test_todo_esta_traducido(self):
+        """Cada texto pasa por tr(), existe en inglés y lleva los mismos huecos."""
+        huecos = lambda t: sorted(re.findall(r"{(\w+)}", t))
+        for es, en in idioma.EN.items():
+            self.assertEqual(huecos(es), huecos(en), es)
+        raiz = os.path.join(os.path.dirname(AQUI), "trazo")
+        for f in ("ventana.py", "documento.py", "simulacro.py"):
+            with open(os.path.join(raiz, f), encoding="utf-8") as a:
+                arbol = ast.parse(a.read())
+            docs = {id(n.body[0].value) for n in ast.walk(arbol) if isinstance(n, (ast.FunctionDef, ast.ClassDef, ast.Module)) and isinstance(n.body[0], ast.Expr)}
+
+            def ver(n, dentro):
+                if isinstance(n, ast.FunctionDef) and n.name in ("autoprueba", "elegir_idioma", "cambiar_idioma"):
+                    return
+                if isinstance(n, ast.Call) and isinstance(n.func, ast.Name) and n.func.id == "tr":
+                    for q in ast.walk(n.args[0]):
+                        if isinstance(q, ast.Constant) and isinstance(q.value, str) and re.search(r"[A-ZÁ-Ú¿¡].*[a-z]{2}", q.value):
+                            self.assertIn(q.value + ("cuadriculada" if q.value == "Agregar " else ""), idioma.EN, f"{f}:{q.lineno}")
+                    for q in n.keywords:
+                        ver(q, dentro)
+                    return
+                if dentro and isinstance(n, ast.Constant) and isinstance(n.value, str) and id(n) not in docs:
+                    self.assertFalse(re.search("[áéíóúñ¿¡]", n.value) and n.value not in ("línea", ".dañado"), f"sin tr(): {f}:{n.lineno} {n.value}")
+                    self.assertFalse(n.value in idioma.EN and " " in n.value and n.value != "sin resolver", f"sin tr(): {f}:{n.lineno} {n.value}")
+                for h in ast.iter_child_nodes(n):
+                    ver(h, dentro or isinstance(n, (ast.FunctionDef, ast.Lambda)))
+            ver(arbol, False)
+        for n in [h[1] for h in ventana.HERRAMIENTAS if h] + [q[0] for q in ventana.COLORES + ventana.COLORES_R]:
+            self.assertIn(n, idioma.EN)
+        for n in Figuras.CASOS:
+            self.assertIn(n.capitalize() + (" reconocida" if n in ("línea", "flecha", "elipse") else " reconocido"), idioma.EN)
+
+    def test_la_ventana_en_ingles(self):
+        idioma.poner(app, "en")
+        w = Ventana(Tema())
+        try:
+            textos = []
+
+            def leer(boton, opciones):              # sin abrir el menú, que esperaría un clic
+                m = ventana.QMenu(w)
+                for o in opciones:
+                    if callable(o):
+                        o(m)
+                    elif o:
+                        textos.append(plataforma.teclas(o[0]))
+                textos.extend(ac.text() for q in [m] + m.findChildren(ventana.QMenu) for ac in q.actions())
+            w._menu = leer
+            w.menu(), w.menu_paginas(), w.menu_exportar()
+            for h in ("lapiz", "resaltador", "borrador", "texto"):
+                w.elegir(h)
+                textos += [q.toolTip() for q in w.findChildren(QWidget)] + [getattr(q, "texto", None) or "" for q in w.findChildren(ventana.Boton)]
+            self.assertIn("Save (Ctrl+S)" if not plataforma.MAC else "Save (⌘S)", textos)
+            self.assertGreater(len(textos), 60)
+            mal = {plataforma.teclas(es) for es, en in idioma.EN.items() if es != en} & set(textos)
+            self.assertEqual(mal, set())
+            self.assertIn("Untitled", w.windowTitle())
+        finally:
+            w.close()
+
+    def test_pregunta_una_sola_vez(self):
+        previo, ventana.DIR_CONF = ventana.DIR_CONF, os.path.join(tmp.name, "conf-idioma")
+        ajustes = os.path.join(ventana.DIR_CONF, "ajustes.json")
+        os.makedirs(ventana.DIR_CONF)
+        with open(ajustes, "w", encoding="utf-8") as f:
+            json.dump({"vel": 2.5, "paleta": "Bosque"}, f)       # alguien que ya usaba Trazo
+        vistas = []
+
+        def responder():
+            m = app.activeModalWidget()
+            if not isinstance(m, QMessageBox):
+                return QTimer.singleShot(20, responder)
+            vistas.append([b.text() for b in m.buttons()])
+            next(b for b in m.buttons() if b.text() == "English").click()
+        try:
+            QTimer.singleShot(20, responder)
+            ventana.elegir_idioma(app, Tema())
+            self.assertEqual((idioma.actual, sorted(vistas[0])), ("en", ["English", "Español"]))
+            ventana.elegir_idioma(app, Tema())                   # ya no pregunta
+            w = Ventana(Tema())
+            self.assertEqual((w.idioma, w.l.vel), ("en", 2.5))   # y respeta los demás ajustes
+            w.cambiar_idioma("es")
+            w.close()
+            ventana.elegir_idioma(app, Tema())
+            self.assertEqual((idioma.actual, len(vistas)), ("es", 1))
+        finally:
+            ventana.DIR_CONF = previo
 
 
 class App(unittest.TestCase):

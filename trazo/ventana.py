@@ -24,8 +24,9 @@ from PySide6.QtWidgets import (QAbstractButton, QAbstractScrollArea, QApplicatio
                                QGridLayout, QInputDialog, QLabel, QListWidget, QListWidgetItem, QMainWindow, QMenu, QMessageBox, QPlainTextEdit,
                                QPushButton, QScrollArea, QSpinBox, QVBoxLayout, QWidget)
 
-from . import formas, motor, simulacro
+from . import formas, idioma, motor, simulacro
 from .documento import Documento, Otro, Trazo, color_xopp, limpiar, nueva_imagen, nuevo_texto, pagina_nueva, sin_trazo
+from .idioma import tr
 from .formas import puntos_elipse, puntos_flecha, reconocer
 from .noche import color_noche
 from .plataforma import CASA, DIR_AUTO, DIR_CONF, MAC, WINDOWS, teclas
@@ -929,8 +930,7 @@ class Lienzo(QAbstractScrollArea):
                         antes = list(pag.elementos)
                         pag.elementos[-1] = v.copia(f[1])
                         self.anotar("els", pag, antes, list(pag.elementos))
-                        self.aviso.emit(f[0].capitalize() + " reconocida" if f[0][-1] == "a" or f[0] in ("elipse",)
-                                        else f[0].capitalize() + " reconocido")
+                        self.aviso.emit(tr(f[0].capitalize() + (" reconocida" if f[0] in ("línea", "flecha", "elipse") else " reconocido")))
         self.pag_act = None
         self.viewport().update()
         self.estado.emit()
@@ -1086,35 +1086,35 @@ class Lienzo(QAbstractScrollArea):
         p = self.doc.paginas[i]
         antes, sig = (p.w, p.h), (p.w + dx * p.bw, p.h + dy * p.bh)
         if sig[0] > 3.01 * p.bw or sig[1] > 3.01 * p.bh:
-            return self.aviso.emit("Ya es el triple de grande")
+            return self.aviso.emit(tr("Ya es el triple de grande"))
         p.w, p.h = sig
         self.anotar("tam", p, antes, sig)
         self.medir()
         self.viewport().update()
         if dx:
             self.ajustar_ancho()
-        self.aviso.emit("Espacio agregado " + ("a la derecha" if dx else "abajo"))
+        self.aviso.emit(tr("Espacio agregado a la derecha" if dx else "Espacio agregado abajo"))
 
     def quitar_espacio(self):
         p = self.doc.paginas[self.pag_centro()]
         if not p.ampliada:
-            return self.aviso.emit("Esta página no tiene espacio extra")
+            return self.aviso.emit(tr("Esta página no tiene espacio extra"))
         if any(e.caja.right() > p.bw + 4 or e.caja.bottom() > p.bh + 4 for e in p.elementos):
-            return self.aviso.emit("Hay apuntes en ese espacio: muévelos o bórralos primero")
+            return self.aviso.emit(tr("Hay apuntes en ese espacio: muévelos o bórralos primero"))
         antes, p.w, p.h = (p.w, p.h), p.bw, p.bh
         self.anotar("tam", p, antes, (p.w, p.h))
         self.ajustar_ancho()
 
     def quitar_pagina(self):
         if len(self.doc.paginas) < 2:
-            return self.aviso.emit("Es la única página")
+            return self.aviso.emit(tr("Es la única página"))
         i, antes = self.pag_centro(), list(self.doc.paginas)
         self.doc.paginas = antes[:i] + antes[i + 1:]
         self.sel, self.sel_pag = [], None
         self.anotar("pags", None, antes, list(self.doc.paginas))
         self.medir()
         self.viewport().update()
-        self.aviso.emit("Página quitada · Ctrl+Z la devuelve")
+        self.aviso.emit(tr("Página quitada · Ctrl+Z la devuelve"))
 
     # ----- entrada
     def eventFilter(self, o, e):
@@ -1483,43 +1483,43 @@ class Ventana(QMainWindow):
         self.l = Lienzo(tema)
         self.setCentralWidget(self.l)
         B = lambda *a, **k: Boton(tema, *a, **k)
-        self.b_guardar = B("guardar", "Guardar (Ctrl+S)", self.guardar)
-        self.b_des, self.b_reh = B("deshacer", "Deshacer (Ctrl+Z)", self.l.deshacer), B("rehacer", "Rehacer (Ctrl+Y)", self.l.rehacer)
-        self.b_exp = B("exportar", "Exportar: PDF, imagen o copiar", self.menu_exportar)
-        self.b_menu = B("menu", "Menú", self.menu)
-        self.b_pag = B("", "Ir a una página", self.ir_pagina, texto="1/1")
-        self.b_zoom = B("", "Ajustar al ancho (Ctrl+0)", self.l.ajustar_ancho, texto="100%")
+        self.b_guardar = B("guardar", tr("Guardar (Ctrl+S)"), self.guardar)
+        self.b_des, self.b_reh = B("deshacer", tr("Deshacer (Ctrl+Z)"), self.l.deshacer), B("rehacer", tr("Rehacer (Ctrl+Y)"), self.l.rehacer)
+        self.b_exp = B("exportar", tr("Exportar: PDF, imagen o copiar"), self.menu_exportar)
+        self.b_menu = B("menu", tr("Menú"), self.menu)
+        self.b_pag = B("", tr("Ir a una página"), self.ir_pagina, texto="1/1")
+        self.b_zoom = B("", tr("Ajustar al ancho (Ctrl+0)"), self.l.ajustar_ancho, texto="100%")
         v = self.l
-        self.p_arch = Pildora(v, tema, [self.b_menu, B("abrir", "Abrir PDF o .xopp (Ctrl+O)", self.abrir), self.b_guardar,
+        self.p_arch = Pildora(v, tema, [self.b_menu, B("abrir", tr("Abrir PDF o .xopp (Ctrl+O)"), self.abrir), self.b_guardar,
                                         self.b_exp, None, self.b_des, self.b_reh])
-        self.b_mas_pag = B("pagina", "Páginas", self.menu_paginas)
-        self.b_noche = B("luna", "Modo noche (N): solo cambia la pantalla", self.alternar_noche, marcable=True)
-        self.b_rep = B("repaso", "Modo repaso (V): tapa lo resuelto para intentarlo otra vez", self.alternar_repaso, marcable=True)
-        self.b_sim = B("crono", "Simulacro con tiempo (Ctrl+T)", self.clic_sim, marcable=True)
-        self.b_dest = B("", "Mostrar u ocultar tu solución (Espacio)", self.destapar, texto="Destapar")
-        self.p_rep = Pildora(v, tema, [self.b_dest, None, B("", "Termina el repaso y deja los dos", lambda: self.fin_repaso(True), texto="Quedarme el intento"),
-                                       B("", "Termina el repaso y vuelve a como estaba", lambda: self.fin_repaso(False), texto="Borrar intento")])
+        self.b_mas_pag = B("pagina", tr("Páginas"), self.menu_paginas)
+        self.b_noche = B("luna", tr("Modo noche (N): solo cambia la pantalla"), self.alternar_noche, marcable=True)
+        self.b_rep = B("repaso", tr("Modo repaso (V): tapa lo resuelto para intentarlo otra vez"), self.alternar_repaso, marcable=True)
+        self.b_sim = B("crono", tr("Simulacro con tiempo (Ctrl+T)"), self.clic_sim, marcable=True)
+        self.b_dest = B("", tr("Mostrar u ocultar tu solución (Espacio)"), self.destapar, texto=tr("Destapar"))
+        self.p_rep = Pildora(v, tema, [self.b_dest, None, B("", tr("Termina el repaso y deja los dos"), lambda: self.fin_repaso(True), texto=tr("Quedarme el intento")),
+                                       B("", tr("Termina el repaso y vuelve a como estaba"), lambda: self.fin_repaso(False), texto=tr("Borrar intento"))])
         self.p_rep.hide()
         self.sim = self.v_res = None
-        self.b_reloj = B("", "Tiempo que queda", texto="00:00")
-        self.b_prob = B("", "Problema en curso", texto="Problema 1")
-        self.b_pausa = B("", "Detener o seguir el reloj", self.pausar_sim, texto="Pausa")
-        self.p_sim = Pildora(v, tema, [self.b_reloj, self.b_prob, None, B("", "Resuelto, al siguiente (Enter)", lambda: self.marcar_sim("hecho"), texto="Hecho"),
-                                       B("", "Dejarlo para el final", lambda: self.marcar_sim("saltado"), texto="Saltar"), None,
-                                       self.b_pausa, B("", "Acabar y ver el resultado", self.fin_sim, texto="Terminar")])
+        self.b_reloj = B("", tr("Tiempo que queda"), texto="00:00")
+        self.b_prob = B("", tr("Problema en curso"), texto=tr("Problema {n}", n=1))
+        self.b_pausa = B("", tr("Detener o seguir el reloj"), self.pausar_sim, texto=tr("Pausa"))
+        self.p_sim = Pildora(v, tema, [self.b_reloj, self.b_prob, None, B("", tr("Resuelto, al siguiente (Enter)"), lambda: self.marcar_sim("hecho"), texto=tr("Hecho")),
+                                       B("", tr("Dejarlo para el final"), lambda: self.marcar_sim("saltado"), texto=tr("Saltar")), None,
+                                       self.b_pausa, B("", tr("Acabar y ver el resultado"), self.fin_sim, texto=tr("Terminar"))])
         self.p_sim.hide()
         self.t_sim = QTimer(self, interval=250, timeout=self.tic)
-        self.p_ver = Pildora(v, tema, [self.b_noche, self.b_rep, self.b_sim, None, self.b_mas_pag, self.b_pag, None, B("menos", "Alejar (Ctrl+-)", lambda: v.poner_zoom(v.zoom / 1.2)),
-                                       self.b_zoom, B("mas", "Acercar (Ctrl++)", lambda: v.poner_zoom(v.zoom * 1.2))])
+        self.p_ver = Pildora(v, tema, [self.b_noche, self.b_rep, self.b_sim, None, self.b_mas_pag, self.b_pag, None, B("menos", tr("Alejar (Ctrl+-)"), lambda: v.poner_zoom(v.zoom / 1.2)),
+                                       self.b_zoom, B("mas", tr("Acercar (Ctrl++)"), lambda: v.poner_zoom(v.zoom * 1.2))])
         self.bh, piezas = {}, []
         for h in HERRAMIENTAS:
             if h is None:
                 piezas.append(None)
                 continue
-            self.bh[h[0]] = b = B(h[0], h[1], lambda n=h[0]: self.elegir(n), marcable=True)
+            self.bh[h[0]] = b = B(h[0], tr(h[1]), lambda n=h[0]: self.elegir(n), marcable=True)
             piezas.append(b)
             QShortcut(QKeySequence(h[2]), self, lambda n=h[0]: self.elegir(n))
-        self.b_auto = B("figuras", "Reconocer figuras al dibujar (G)", self.alternar_auto, marcable=True)
+        self.b_auto = B("figuras", tr("Reconocer figuras al dibujar (G)"), self.alternar_auto, marcable=True)
         piezas.insert(7, self.b_auto)
         self.p_herr = Pildora(v, tema, piezas, vertical=True)
         self.p_estilo = None
@@ -1619,7 +1619,7 @@ class Ventana(QMainWindow):
         self.b_des.setEnabled(bool(v.hechos) and (not v.foto or v.hay_intento))
         self.b_reh.setEnabled(bool(v.deshechos))
         d = v.doc
-        n = os.path.basename(d.ruta or d.origen or "Sin título")
+        n = os.path.basename(d.ruta or d.origen or tr("Sin título"))
         self.setWindowTitle(("• " if v.sucio else "") + n + " — Trazo")
 
     def elegir(self, h):
@@ -1628,7 +1628,7 @@ class Ventana(QMainWindow):
             return self.bh[h].setChecked(h == v.herr) if h in self.bh else None
         if h == "borrador" and v.herr == h:
             v.borr_entero = not v.borr_entero
-            self.avisar("Borrador: " + ("trazo entero" if v.borr_entero else "por partes"))
+            self.avisar(tr("Borrador: trazo entero" if v.borr_entero else "Borrador: por partes"))
         v.poner_herr(h)
         for n, b in self.bh.items():
             b.setChecked(n == h)
@@ -1637,7 +1637,7 @@ class Ventana(QMainWindow):
     def alternar_auto(self):
         self.l.auto = not self.l.auto
         self.b_auto.setChecked(self.l.auto)
-        self.avisar("Reconocer figuras: " + ("activado" if self.l.auto else "desactivado"))
+        self.avisar(tr("Reconocer figuras: activado" if self.l.auto else "Reconocer figuras: desactivado"))
 
     def barra_estilo(self):
         if self.p_estilo:
@@ -1652,10 +1652,10 @@ class Ventana(QMainWindow):
             lista = COLORES_R if k == "resaltador" else COLORES
             actual = v.color[k].name()
             for n, c in lista:
-                m = Muestra(self.tema, n, lambda c=c: self.poner_color(QColor(c)), color=QColor(c) if k == "resaltador" else color_noche(QColor(c), v.noche))
+                m = Muestra(self.tema, tr(n), lambda c=c: self.poner_color(QColor(c)), color=QColor(c) if k == "resaltador" else color_noche(QColor(c), v.noche))
                 m.setChecked(c == actual)
                 piezas.append(m)
-            otro = Muestra(self.tema, "Otro color…", self.otro_color, arcoiris=True)
+            otro = Muestra(self.tema, tr("Otro color…"), self.otro_color, arcoiris=True)
             otro.setChecked(all(c != actual for _, c in lista))
             piezas.append(otro)
         if v.herr != "seleccion":
@@ -1667,7 +1667,7 @@ class Ventana(QMainWindow):
                 v.colocar_editor()
             val = v.radio_borr if g == "borrador" else v.ancho[k]
             for i, w in enumerate(GROSORES[g]):
-                m = Muestra(self.tema, f"{'Tamaño' if g == 'texto' else 'Grosor'} {w}", lambda w=w: self.poner_grosor(w), punto=1.8 + i * 1.7)
+                m = Muestra(self.tema, tr("Tamaño" if g == "texto" else "Grosor") + f" {w}", lambda w=w: self.poner_grosor(w), punto=1.8 + i * 1.7)
                 m.setChecked(w == val)
                 piezas.append(m)
         self.p_estilo = Pildora(v, self.tema, piezas)
@@ -1688,7 +1688,7 @@ class Ventana(QMainWindow):
         QTimer.singleShot(0, self.barra_estilo)
 
     def otro_color(self):
-        c = QColorDialog.getColor(self.l.color[self.l.pluma()], self, "Elige un color")
+        c = QColorDialog.getColor(self.l.color[self.l.pluma()], self, tr("Elige un color"))
         if c.isValid():
             self.poner_color(c)
         else:
@@ -1720,17 +1720,17 @@ class Ventana(QMainWindow):
 
     def menu(self):
         rec = [r for r in self.recientes if os.path.exists(r)][:6]
-        ops = [("Nuevo  (Ctrl+N)", self.nuevo), ("Abrir…  (Ctrl+O)", self.abrir), None,
-               ("Guardar  (Ctrl+S)", self.guardar), ("Guardar como…  (Ctrl+Shift+S)", self.guardar_como),
-               ("Exportar a PDF…  (Ctrl+E)", self.exportar), None,
-               ("Simulacro con tiempo…  (Ctrl+T)", self.nuevo_sim), ("Mis simulacros", self.historial)]
+        ops = [(tr("Nuevo  (Ctrl+N)"), self.nuevo), (tr("Abrir…  (Ctrl+O)"), self.abrir), None,
+               (tr("Guardar  (Ctrl+S)"), self.guardar), (tr("Guardar como…  (Ctrl+Shift+S)"), self.guardar_como),
+               (tr("Exportar a PDF…  (Ctrl+E)"), self.exportar), None,
+               (tr("Simulacro con tiempo…  (Ctrl+T)"), self.nuevo_sim), (tr("Mis simulacros"), self.historial)]
         if rec:
             ops += [None] + [(os.path.basename(r).replace("&", "&&"), lambda r=r: self.abrir(r)) for r in rec]
         self._menu(self.b_menu, ops + [None, self._ajustes])
 
     def _ajustes(self, m):
         """Submenú Ajustes: todo se aplica al momento y se recuerda."""
-        v, aj = self.l, m.addMenu("Ajustes")
+        v, aj = self.l, m.addMenu(tr("Ajustes"))
 
         def grupo(titulo, opciones, actual, poner):
             s = aj.addMenu(titulo)
@@ -1739,23 +1739,29 @@ class Ventana(QMainWindow):
                 a.setCheckable(True)
                 a.setChecked(val == actual)
                 a.triggered.connect(lambda _=False, n=n, val=val: (poner(val), self.guardar_conf(), self.avisar(f"{titulo}: {n.lower()}")))
-        grupo("Velocidad al bajar", (("Lenta", 0.6), ("Normal", 1.0), ("Rápida", 1.6), ("Muy rápida", 2.5)), v.vel,
+        grupo(tr("Velocidad al bajar"), ((tr("Lenta"), 0.6), (tr("Normal"), 1.0), (tr("Rápida"), 1.6), (tr("Muy rápida"), 2.5)), v.vel,
               lambda x: setattr(v, "vel", x))
-        grupo("Movimiento suave", (("Activado", True), ("Desactivado", False)), v.suave,
+        grupo(tr("Movimiento suave"), ((tr("Activado"), True), (tr("Desactivado"), False)), v.suave,
               lambda x: (setattr(v, "suave", x), v.parar()))
-        grupo("El dedo, en pantalla táctil", (("Mueve la hoja", False), ("Dibuja", True)), v.dedo_dibuja,
+        grupo(tr("El dedo, en pantalla táctil"), ((tr("Mueve la hoja"), False), (tr("Dibuja"), True)), v.dedo_dibuja,
               lambda x: setattr(v, "dedo_dibuja", x))
-        grupo("Tamaño mínimo de figura", (("Pequeño", 14.0), ("Normal", 28.0), ("Grande", 55.0)), formas.TAM_MIN,
+        grupo(tr("Tamaño mínimo de figura"), ((tr("Pequeño"), 14.0), (tr("Normal"), 28.0), (tr("Grande"), 55.0)), formas.TAM_MIN,
               lambda x: setattr(formas, "TAM_MIN", x))
-        grupo("Memoria para páginas", (("80 MB", 80), ("160 MB", 160), ("300 MB", 300), ("600 MB", 600)), v.ren.limite >> 20,
+        grupo(tr("Memoria para páginas"), (("80 MB", 80), ("160 MB", 160), ("300 MB", 300), ("600 MB", 600)), v.ren.limite >> 20,
               v.ren.poner_limite)
-        grupo("Colores de la app", [("Los de Serpantinum" if self.tema.hay_serp else "Predeterminados", "Serpantinum")] + [(n, n) for n in PALETAS] + [("Elegir un color…", "propio")],
+        grupo("Idioma / Language", [(n, k) for k, n in idioma.IDIOMAS.items()], self.idioma, self.cambiar_idioma)
+        grupo(tr("Colores de la app"), [(tr("Los de Serpantinum") if self.tema.hay_serp else tr("Predeterminados"), "Serpantinum")] + [(tr(n), n) for n in PALETAS] + [(tr("Elegir un color…"), "propio")],
               self.tema.nombre, self.poner_paleta)
+
+    def cambiar_idioma(self, cual):
+        self.idioma = cual                         # la ventana ya está armada: vale desde la próxima vez
+        QTimer.singleShot(0, lambda: self.avisar({"es": "Cierra y vuelve a abrir Trazo para verlo en español",
+                                                  "en": "Close and reopen Trazo to see it in English"}[cual], 5000))
 
     def poner_paleta(self, n):
         ac = None
         if n == "propio":
-            q = QColorDialog.getColor(QColor(self.tema.acento), self, "Color de los iconos")
+            q = QColorDialog.getColor(QColor(self.tema.acento), self, tr("Color de los iconos"))
             if not q.isValid():
                 return
             ac = q.name()
@@ -1774,13 +1780,13 @@ class Ventana(QMainWindow):
         v = self.l
         if v.vivo or v.pag_act or self.sim:
             if self.sim:
-                self.avisar("Termina primero el simulacro")
+                self.avisar(tr("Termina primero el simulacro"))
             return self.b_rep.setChecked(bool(v.foto))
         if v.foto:
             self.preguntar_repaso()
         else:
             v.empezar_repaso()
-            self.avisar("Tu solución está tapada. ¡Inténtalo de nuevo!", 3000)
+            self.avisar(tr("Tu solución está tapada. ¡Inténtalo de nuevo!"), 3000)
         self.barra_repaso()
 
     def barra_repaso(self):
@@ -1788,12 +1794,12 @@ class Ventana(QMainWindow):
         self.b_rep.setChecked(bool(f))
         self.b_sim.setChecked(bool(self.sim))
         self.p_rep.setVisible(bool(f) and not self.sim)
-        self.b_dest.poner_texto("Tapar" if self.l.destapado else "Destapar")
+        self.b_dest.poner_texto(tr("Tapar") if self.l.destapado else tr("Destapar"))
         QTimer.singleShot(0, self.colocar)
 
     def destapar(self):
         if self.sim:
-            return self.avisar("Nada de mirar: el simulacro sigue")
+            return self.avisar(tr("Nada de mirar: el simulacro sigue"))
         if self.l.foto:
             self.l.destapado = not self.l.destapado
             self.l.viewport().update()
@@ -1810,10 +1816,10 @@ class Ventana(QMainWindow):
         if v.hay_intento:
             m = QMessageBox(self)
             m.setWindowTitle("Trazo")
-            m.setText("¿Qué hago con tu nuevo intento?")
-            b = m.addButton("Borrarlo", QMessageBox.DestructiveRole)
-            q = m.addButton("Conservarlo", QMessageBox.AcceptRole)
-            m.addButton("Seguir repasando", QMessageBox.RejectRole)
+            m.setText(tr("¿Qué hago con tu nuevo intento?"))
+            b = m.addButton(tr("Borrarlo"), QMessageBox.DestructiveRole)
+            q = m.addButton(tr("Conservarlo"), QMessageBox.AcceptRole)
+            m.addButton(tr("Seguir repasando"), QMessageBox.RejectRole)
             m.exec()
             if m.clickedButton() not in (b, q):
                 return False
@@ -1825,7 +1831,7 @@ class Ventana(QMainWindow):
     # ----- simulacro
     def clic_sim(self):
         if self.sim:
-            self.avisar("El simulacro está en marcha: usa Terminar para acabarlo")
+            self.avisar(tr("El simulacro está en marcha: usa Terminar para acabarlo"))
         else:
             self.nuevo_sim()
         self.b_sim.setChecked(bool(self.sim))
@@ -1838,7 +1844,7 @@ class Ventana(QMainWindow):
             return
         v.cerrar_texto()
         d = QDialog(self)
-        d.setWindowTitle("Simulacro con tiempo")
+        d.setWindowTitle(tr("Simulacro con tiempo"))
         f = QFormLayout(d)
         f.setContentsMargins(20, 18, 20, 16)
         f.setSpacing(10)
@@ -1850,17 +1856,17 @@ class Ventana(QMainWindow):
             return s
         pag, mins = num(v.pag_centro() + 1, len(v.doc.paginas)), num(self.sim_conf[0], 600)
         a, b = num(self.sim_conf[1], 999), num(self.sim_conf[2], 999)
-        papel = QCheckBox("Sin corregir figuras, como en papel")
+        papel = QCheckBox(tr("Sin corregir figuras, como en papel"))
         papel.setChecked(True)
-        for t, w in (("Empezar en la página", pag), ("Minutos", mins), ("Del problema", a), ("Al problema", b)):
+        for t, w in ((tr("Empezar en la página"), pag), (tr("Minutos"), mins), (tr("Del problema"), a), (tr("Al problema"), b)):
             f.addRow(t, w)
         f.addRow(papel)
-        n = QLabel("Se tapa lo que ya resolviste y no se puede destapar hasta el final.")
+        n = QLabel(tr("Se tapa lo que ya resolviste y no se puede destapar hasta el final."))
         n.setWordWrap(True)
         f.addRow(n)
         bb = QDialogButtonBox()
-        bb.addButton("Empezar", QDialogButtonBox.AcceptRole)
-        bb.addButton("Cancelar", QDialogButtonBox.RejectRole)
+        bb.addButton(tr("Empezar"), QDialogButtonBox.AcceptRole)
+        bb.addButton(tr("Cancelar"), QDialogButtonBox.RejectRole)
         bb.accepted.connect(d.accept)
         bb.rejected.connect(d.reject)
         f.addRow(bb)
@@ -1872,12 +1878,12 @@ class Ventana(QMainWindow):
 
     def empezar_sim(self, pag, minutos, a, b, papel=True):
         v, d = self.l, self.l.doc
-        s = simulacro.Simulacro(d.ruta or d.origen or "Sin título", minutos, a, b)
+        s = simulacro.Simulacro(d.ruta or d.origen or tr("Sin título"), minutos, a, b)
         s.datos["papel"] = papel
         v.empezar_repaso()
         self._poner_sim(s)
         v.ir_a(pag)
-        self.avisar("¡Empieza! Enter cuando termines cada problema", 3500)
+        self.avisar(tr("¡Empieza! Enter cuando termines cada problema"), 3500)
 
     def _poner_sim(self, s):
         """Pone en marcha un simulacro nuevo o uno recuperado."""
@@ -1886,7 +1892,7 @@ class Ventana(QMainWindow):
         if s.datos.get("papel"):
             v.auto = False
             self.b_auto.setChecked(False)
-        self.b_pausa.poner_texto("Seguir" if s.pausado else "Pausa")
+        self.b_pausa.poner_texto(tr("Seguir") if s.pausado else tr("Pausa"))
         self.p_sim.show()
         self.barra_repaso()
         self.sim_guardado = s.usado
@@ -1901,11 +1907,11 @@ class Ventana(QMainWindow):
         if not s:
             return
         q = s.avanzar()
-        if any([self.b_reloj.poner_texto(simulacro.mmss(math.ceil(q))), self.b_prob.poner_texto(f"Problema {s.actual}")]):
+        if any([self.b_reloj.poner_texto(simulacro.mmss(math.ceil(q))), self.b_prob.poner_texto(tr("Problema {n}", n=s.actual))]):
             self.colocar()
         if self.sim_avisos and q <= self.sim_avisos[0]:
             t = self.sim_avisos.pop(0)
-            self.avisar("Quedan 5 minutos" if t == 300 else "Queda 1 minuto", 4000)
+            self.avisar(tr("Quedan 5 minutos") if t == 300 else tr("Queda 1 minuto"), 4000)
         if s.usado - self.sim_guardado >= 10:      # si se apaga la PC, los tiempos quedan
             self.sim_guardado = s.usado
             self._guardar_sim(s.registro())
@@ -1918,7 +1924,7 @@ class Ventana(QMainWindow):
         if not s or self.l.pag_act:
             return
         if s.pausado:
-            return self.avisar("Está en pausa")
+            return self.avisar(tr("Está en pausa"))
         if not s.marcar(estado, self.l.pag_centro() + 1):
             return self.fin_sim()
         self.sim_guardado = s.usado
@@ -1927,7 +1933,7 @@ class Ventana(QMainWindow):
 
     def pausar_sim(self):
         self.sim.pausar()
-        self.b_pausa.poner_texto("Seguir" if self.sim.pausado else "Pausa")
+        self.b_pausa.poner_texto(tr("Seguir") if self.sim.pausado else tr("Pausa"))
         self.colocar()
 
     def fin_sim(self, tiempo=False, mostrar=True):
@@ -1944,20 +1950,20 @@ class Ventana(QMainWindow):
         reg = s.registro()
         self._guardar_sim(reg)
         if mostrar:
-            self.resultado(reg, "¡Se acabó el tiempo!" if tiempo else "Simulacro terminado")
+            self.resultado(reg, tr("¡Se acabó el tiempo!") if tiempo else tr("Simulacro terminado"))
 
     def _guardar_sim(self, reg):
         try:
             simulacro.guardar(reg)
         except OSError as e:
-            self.avisar(f"No pude guardar el resultado: {e}", 6000)
+            self.avisar(tr("No pude guardar el resultado: {e}", e=e), 6000)
 
     def resultado(self, reg, titulo):
         """Ventana aparte y no bloqueante, para comparar con tu solución mientras calificas."""
         if self.v_res:
             self.v_res.close()
         d = self.v_res = QDialog(self)
-        d.setWindowTitle("Resultado del simulacro")
+        d.setWindowTitle(tr("Resultado del simulacro"))
         d.setAttribute(Qt.WA_DeleteOnClose)
         d.destroyed.connect(lambda *_: setattr(self, "v_res", None) if self.v_res is d else None)
         l = QVBoxLayout(d)
@@ -1976,7 +1982,8 @@ class Ventana(QMainWindow):
         def resumen():
             c = {k: sum(p["nota"] == k for p in P.values()) for k in ("bien", "mal", "duda")}
             h = sum(p["estado"] == "hecho" for p in P.values())
-            res.setText(f"{h} de {len(P)} hechos en {simulacro.mmss(reg['usado'])}   ·   {c['bien']} bien, {c['mal']} mal, {c['duda']} con duda")
+            res.setText(tr("{h} de {t} hechos en {u}   ·   {b} bien, {m} mal, {d} con duda", h=h, t=len(P),
+                           u=simulacro.mmss(reg["usado"]), b=c["bien"], m=c["mal"], d=c["duda"]))
 
         def nota(n, k, botones):
             P[n]["nota"] = "" if P[n]["nota"] == k else k
@@ -1986,13 +1993,13 @@ class Ventana(QMainWindow):
             self._guardar_sim(reg)
         lento = max((p["seg"] for p in P.values()), default=0)
         for f, (n, p) in enumerate(P.items()):
-            ir = Boton(self.tema, "", "Ir a su página" if p["pag"] else "No llegaste a este",
-                       (lambda q=p["pag"]: self.l.ir_a(q - 1)) if p["pag"] else None, texto=f"Problema {n}")
+            ir = Boton(self.tema, "", tr("Ir a su página") if p["pag"] else tr("No llegaste a este"),
+                       (lambda q=p["pag"]: self.l.ir_a(q - 1)) if p["pag"] else None, texto=tr("Problema {n}", n=n))
             g.addWidget(ir, f, 0, Qt.AlignLeft)
-            g.addWidget(QLabel(simulacro.mmss(p["seg"]) + ("  el más lento" if p["seg"] == lento and lento and len(P) > 1 else "")), f, 1)
-            g.addWidget(QLabel({"hecho": "", "saltado": "saltado", "pendiente": "sin resolver"}[p["estado"]]), f, 2)
+            g.addWidget(QLabel(simulacro.mmss(p["seg"]) + (tr("  el más lento") if p["seg"] == lento and lento and len(P) > 1 else "")), f, 1)
+            g.addWidget(QLabel(tr({"hecho": "", "saltado": "saltado", "pendiente": "sin resolver"}[p["estado"]])), f, 2)
             bs = {}
-            for k, (q, tx) in enumerate((("bien", "Bien"), ("mal", "Mal"), ("duda", "Duda"))):
+            for k, (q, tx) in enumerate((("bien", tr("Bien")), ("mal", tr("Mal")), ("duda", tr("Duda")))):
                 bs[q] = b = Boton(self.tema, "", tx, None, marcable=True, texto=tx)
                 b.setChecked(p["nota"] == q)
                 b.clicked.connect(lambda _=False, n=n, q=q, bs=bs: nota(n, q, bs))
@@ -2005,12 +2012,12 @@ class Ventana(QMainWindow):
         l.addWidget(sc, 1)
         fila = QBoxLayout(QBoxLayout.LeftToRight)
         if self.l.foto:
-            b = QPushButton("Ver / tapar mi solución")
+            b = QPushButton(tr("Ver / tapar mi solución"))
             b.setAutoDefault(False)
             b.clicked.connect(lambda: self.destapar())
             fila.addWidget(b)
         fila.addStretch(1)
-        b = QPushButton("Listo")
+        b = QPushButton(tr("Listo"))
         b.clicked.connect(d.close)
         fila.addWidget(b)
         l.addLayout(fila)
@@ -2021,9 +2028,9 @@ class Ventana(QMainWindow):
     def historial(self):
         lista = [r for r in simulacro.leer() if not self.sim or r["id"] != self.sim.datos["id"]]
         if not lista:
-            return self.avisar("Todavía no hay simulacros: empieza uno con Ctrl+T", 3500)
+            return self.avisar(tr("Todavía no hay simulacros: empieza uno con Ctrl+T"), 3500)
         d = QDialog(self)
-        d.setWindowTitle("Mis simulacros")
+        d.setWindowTitle(tr("Mis simulacros"))
         l = QVBoxLayout(d)
         l.setContentsMargins(20, 18, 20, 16)
         c = self.tema.c
@@ -2045,31 +2052,31 @@ class Ventana(QMainWindow):
         filas = []
         for r in reversed(lista):
             P = r["problemas"].values()
-            filas.append((f"{r['fecha']}  ·  {nom(r['archivo'])}  ·  {sum(p['nota'] == 'bien' for p in P)} bien de {len(P)}  ·  "
-                          f"{simulacro.mmss(r['usado'])} de {r['minutos']} min" + ("  ·  interrumpido" if r.get("en_curso") else ""), r))
-        tabla("Simulacros (doble clic: ver o calificar)", filas, lambda r: (d.accept(), self.resultado(r, f"Simulacro del {r['fecha']}")))
-        rep = [(f"{nom(a)}  ·  problema {n}  ·  {m}" + (f"  ·  pág. {g}" if g else ""), (a, g)) for a, n, m, g in simulacro.por_repetir(lista)]
+            filas.append((tr("{f}  ·  {a}  ·  {b} bien de {t}  ·  {u} de {m} min", f=r["fecha"], a=nom(r["archivo"]),
+                             b=sum(p["nota"] == "bien" for p in P), t=len(P), u=simulacro.mmss(r["usado"]), m=r["minutos"]) + (tr("  ·  interrumpido") if r.get("en_curso") else ""), r))
+        tabla(tr("Simulacros (doble clic: ver o calificar)"), filas, lambda r: (d.accept(), self.resultado(r, tr("Simulacro del {f}", f=r["fecha"]))))
+        rep = [(tr("{a}  ·  problema {n}  ·  {m}", a=nom(a), n=n, m=tr(m)) + (tr("  ·  pág. {g}", g=g) if g else ""), (a, g)) for a, n, m, g in simulacro.por_repetir(lista)]
 
         def ir(x):
             a, g = x
             d.accept()
             if a != (self.l.doc.ruta or self.l.doc.origen):
                 if not os.path.exists(a):
-                    return self.avisar("No encuentro ese archivo")
+                    return self.avisar(tr("No encuentro ese archivo"))
                 self.abrir(a)
                 if a != (self.l.doc.ruta or self.l.doc.origen):
                     return
             if g:
                 self.l.ir_a(g - 1)
         if rep:
-            tabla("Para repetir (doble clic: ir a la página)", rep, ir)
+            tabla(tr("Para repetir (doble clic: ir a la página)"), rep, ir)
         d.resize(640, 520)
         d.exec()
         d.deleteLater()
 
     def _en_repaso(self):
         if self.l.foto:
-            self.avisar("Termina primero el repaso")
+            self.avisar(tr("Termina primero el repaso"))
         return bool(self.l.foto)
 
     # ----- pegar
@@ -2085,10 +2092,10 @@ class Ventana(QMainWindow):
         if not im.isNull():
             self.elegir("seleccion")
             v.pegar_imagen(im)
-            return self.avisar("Imagen pegada: muévela, o arrastra el punto de la esquina para cambiar el tamaño", 3500)
+            return self.avisar(tr("Imagen pegada: muévela, o arrastra el punto de la esquina para cambiar el tamaño"), 3500)
         t = limpiar(md.text()).strip() if md.hasText() and not md.hasUrls() else ""
         if not t:
-            return self.avisar("No hay ninguna imagen ni texto copiado")
+            return self.avisar(tr("No hay ninguna imagen ni texto copiado"))
         i = v.pag_centro()
         r = v.rect_pag(i).intersected(QRectF(v.viewport().rect()))
         x, y = v.a_pag(r.center(), i)
@@ -2099,13 +2106,13 @@ class Ventana(QMainWindow):
 
     def menu_paginas(self):
         v = self.l
-        self._menu(self.b_mas_pag, [(f"Agregar {n}", lambda e=e: v.agregar_pagina(e)) for n, e in
+        self._menu(self.b_mas_pag, [(tr("Agregar " + n), lambda e=e: v.agregar_pagina(e)) for n, e in
                                     (("cuadriculada", "graph"), ("rayada", "lined"), ("punteada", "dotted"), ("en blanco", "plain"))]
-                   + [None, ("Más espacio a la derecha", lambda: v.mas_espacio(0.5, 0)), ("Más espacio abajo", lambda: v.mas_espacio(0, 0.5)),
-                      ("Quitar espacio extra", v.quitar_espacio), None, ("Quitar esta página", v.quitar_pagina)])
+                   + [None, (tr("Más espacio a la derecha"), lambda: v.mas_espacio(0.5, 0)), (tr("Más espacio abajo"), lambda: v.mas_espacio(0, 0.5)),
+                      (tr("Quitar espacio extra"), v.quitar_espacio), None, (tr("Quitar esta página"), v.quitar_pagina)])
 
     def ir_pagina(self):
-        n, ok = QInputDialog.getInt(self, "Ir a", "Página:", self.l.pag_centro() + 1, 1, len(self.l.doc.paginas))
+        n, ok = QInputDialog.getInt(self, tr("Ir a"), tr("Página:"), self.l.pag_centro() + 1, 1, len(self.l.doc.paginas))
         if ok:
             self.l.ir_a(n - 1)
 
@@ -2161,7 +2168,7 @@ class Ventana(QMainWindow):
         """En otro hilo: los trazos son inmutables, basta con una foto de las páginas."""
         v = self.l
         if self.error_auto:
-            self.avisar(f"No pude autoguardar: {self.error_auto}", 6000)
+            self.avisar(tr("No pude autoguardar: {e}", e=self.error_auto), 6000)
             self.error_auto = None
         if self.hilo_auto and self.hilo_auto.is_alive():
             return
@@ -2201,7 +2208,7 @@ class Ventana(QMainWindow):
         self.cancelar_recorte()
         self.l.soltar()
         if self.sim:
-            if QMessageBox.question(self, "Trazo", "Hay un simulacro en marcha.\n¿Lo termino ahora?") != QMessageBox.Yes:
+            if QMessageBox.question(self, "Trazo", tr("Hay un simulacro en marcha.\n¿Lo termino ahora?")) != QMessageBox.Yes:
                 return False
             self.fin_sim(mostrar=False)
         if self.l.foto and not self.preguntar_repaso():
@@ -2211,10 +2218,10 @@ class Ventana(QMainWindow):
             return True
         m = QMessageBox(self)
         m.setWindowTitle("Trazo")
-        m.setText("Hay cambios sin guardar.")
-        g = m.addButton("Guardar", QMessageBox.AcceptRole)
-        s = m.addButton("Salir sin guardar", QMessageBox.DestructiveRole)
-        m.addButton("Cancelar", QMessageBox.RejectRole)
+        m.setText(tr("Hay cambios sin guardar."))
+        g = m.addButton(tr("Guardar"), QMessageBox.AcceptRole)
+        s = m.addButton(tr("Salir sin guardar"), QMessageBox.DestructiveRole)
+        m.addButton(tr("Cancelar"), QMessageBox.RejectRole)
         m.setDefaultButton(g)
         m.exec()
         if m.clickedButton() is g:
@@ -2233,7 +2240,7 @@ class Ventana(QMainWindow):
             return
         if not ruta:
             d = self.l.doc.ruta or self.l.doc.origen or (self.recientes[0] if self.recientes else CASA + "/")
-            ruta, _ = QFileDialog.getOpenFileName(self, "Abrir", os.path.dirname(d), "Apuntes y PDF (*.xopp *.pdf);;Todo (*)")
+            ruta, _ = QFileDialog.getOpenFileName(self, tr("Abrir"), os.path.dirname(d), tr("Apuntes y PDF (*.xopp *.pdf);;Todo (*)"))
             if not ruta:
                 return
         self.cargar_ruta(ruta)
@@ -2242,12 +2249,12 @@ class Ventana(QMainWindow):
         try:
             doc = Documento.abrir(ruta)
         except Exception as e:
-            return QMessageBox.warning(self, "Trazo", f"No pude abrir el archivo.\n\n{e}")
+            return QMessageBox.warning(self, "Trazo", tr("No pude abrir el archivo.\n\n{e}", e=e))
         copia = self._elegir_copia(doc)
         apuntes = None if copia else self._apuntes_de(doc)
         if apuntes:
-            r = self._preguntar(f"Ya tienes apuntes de este archivo:\n{os.path.basename(apuntes)}\n\n¿Los abro?",
-                                "Abrir mis apuntes", "Empezar de cero", "Cancelar")
+            r = self._preguntar(tr("Ya tienes apuntes de este archivo:\n{a}\n\n¿Los abro?", a=os.path.basename(apuntes)),
+                                tr("Abrir mis apuntes"), tr("Empezar de cero"), tr("Cancelar"))
             if r == 0:
                 return self.cargar_ruta(apuntes)
             if r == 2:
@@ -2266,9 +2273,9 @@ class Ventana(QMainWindow):
 
     def _elegir_copia(self, doc):
         for p in self._copias(doc):
-            cuando = time.strftime("%d/%m/%Y a las %H:%M", time.localtime(os.path.getmtime(p)))
-            r = self._preguntar(f"Trazo se cerró sin guardar.\nHay una copia del {cuando}.\n\n¿Recupero esos cambios?",
-                                "Recuperar", "Borrar la copia", "Ahora no")
+            cuando = time.strftime(tr("%d/%m/%Y a las %H:%M"), time.localtime(os.path.getmtime(p)))
+            r = self._preguntar(tr("Trazo se cerró sin guardar.\nHay una copia del {f}.\n\n¿Recupero esos cambios?", f=cuando),
+                                tr("Recuperar"), tr("Borrar la copia"), tr("Ahora no"))
             if r == 0:
                 return p
             if r == 2:
@@ -2306,7 +2313,7 @@ class Ventana(QMainWindow):
                         p.elementos = [e for e in p.elementos if id(e) not in a.intento]
                 self._usar_copia(copia)            # se borrará al guardar, no antes
             except Exception as e:
-                avisos.append(f"La copia de recuperación no se pudo leer: {e}")
+                avisos.append(tr("La copia de recuperación no se pudo leer: {e}", e=e))
         self.l.cargar(doc)
         if recuperado:
             self.l.marca = -1                      # sigue pendiente de guardar
@@ -2315,7 +2322,7 @@ class Ventana(QMainWindow):
                 reg = sim and simulacro.en_curso(sim)
                 if reg:
                     self._poner_sim(simulacro.Simulacro.reanudar(reg))
-                    self.avisar("Simulacro recuperado y en pausa: pulsa Seguir", 5000)
+                    self.avisar(tr("Simulacro recuperado y en pausa: pulsa Seguir"), 5000)
         self.barra_repaso()
         self.pintar_estado()
         if avisos:
@@ -2325,9 +2332,9 @@ class Ventana(QMainWindow):
 
     def _buscar_pdf(self):
         d = self.l.doc
-        while self._preguntar(f"No encuentro el PDF de fondo:\n{d.pdf}\n\nTus apuntes están a salvo. Si lo moviste, dime dónde está.",
-                              "Buscar PDF…", "Seguir sin el fondo") == 0:
-            r, _ = QFileDialog.getOpenFileName(self, "Buscar el PDF", os.path.dirname(d.ruta or d.origen or CASA), "PDF (*.pdf)")
+        while self._preguntar(tr("No encuentro el PDF de fondo:\n{a}\n\nTus apuntes están a salvo. Si lo moviste, dime dónde está.", a=d.pdf),
+                              tr("Buscar PDF…"), tr("Seguir sin el fondo")) == 0:
+            r, _ = QFileDialog.getOpenFileName(self, tr("Buscar el PDF"), os.path.dirname(d.ruta or d.origen or CASA), "PDF (*.pdf)")
             if not r:
                 continue
             if d.sirve_pdf(r):
@@ -2336,13 +2343,13 @@ class Ventana(QMainWindow):
                 self.l.marca = -1                  # hay que guardar la ubicación nueva
                 self.pintar_estado()
                 return self.l.viewport().update()
-            QMessageBox.warning(self, "Trazo", "Ese PDF no se puede leer o tiene menos páginas que tus apuntes.")
+            QMessageBox.warning(self, "Trazo", tr("Ese PDF no se puede leer o tiene menos páginas que tus apuntes."))
 
     def _propuesta(self):
         d = self.l.doc
         o = d.ruta or d.origen
         if not o:
-            return os.path.join(QStandardPaths.writableLocation(QStandardPaths.DocumentsLocation) or CASA, "Apuntes.xopp")
+            return os.path.join(QStandardPaths.writableLocation(QStandardPaths.DocumentsLocation) or CASA, tr("Apuntes.xopp"))
         if d.ruta:
             return o
         base, n = os.path.splitext(o)[0], 2
@@ -2363,12 +2370,12 @@ class Ventana(QMainWindow):
 
     def guardar_como(self):
         self.l.cerrar_texto()
-        r, _ = QFileDialog.getSaveFileName(self, "Guardar como", self._propuesta(), "Apuntes (*.xopp)")
+        r, _ = QFileDialog.getSaveFileName(self, tr("Guardar como"), self._propuesta(), tr("Apuntes (*.xopp)"))
         if not r:
             return False
         if not r.endswith(".xopp"):
             r += ".xopp"
-            if os.path.exists(r) and QMessageBox.question(self, "Trazo", f"Ya existe {os.path.basename(r)}. ¿Lo reemplazo?") != QMessageBox.Yes:
+            if os.path.exists(r) and QMessageBox.question(self, "Trazo", tr("Ya existe {a}. ¿Lo reemplazo?", a=os.path.basename(r))) != QMessageBox.Yes:
                 return False
         return self._guardar_en(r)
 
@@ -2376,13 +2383,13 @@ class Ventana(QMainWindow):
         try:
             self.l.doc.escribir(ruta, self.l.foto)
         except Exception as e:
-            QMessageBox.critical(self, "Trazo", f"No se guardó.\n\n{e}")
+            QMessageBox.critical(self, "Trazo", tr("No se guardó.\n\n{e}", e=e))
             return False
         self._quitar_auto()
         self.l.doc.ruta = ruta
         self.l.marca = self.l.rep_ver if self.l.foto else self.l._version()
         self.recientes = [ruta] + [r for r in self.recientes if r != ruta][:11]
-        self.avisar("Guardado: " + os.path.basename(ruta) + (" (sin el intento del repaso)" if self.l.foto else ""))
+        self.avisar(tr("Guardado: ") + os.path.basename(ruta) + (tr(" (sin el intento del repaso)") if self.l.foto else ""))
         self.pintar_estado()
         return True
 
@@ -2391,8 +2398,8 @@ class Ventana(QMainWindow):
         if self._en_repaso():
             return
         d = self.l.doc
-        base = sin_trazo(os.path.splitext(d.ruta or d.origen or os.path.join(CASA, "Apuntes"))[0])
-        r, _ = QFileDialog.getSaveFileName(self, "Exportar a PDF", base + " (anotado).pdf", "PDF (*.pdf)")
+        base = sin_trazo(os.path.splitext(d.ruta or d.origen or os.path.join(CASA, tr("Apuntes")))[0])
+        r, _ = QFileDialog.getSaveFileName(self, tr("Exportar a PDF"), base + tr(" (anotado).pdf"), "PDF (*.pdf)")
         if not r:
             return
         r = r if r.endswith(".pdf") else r + ".pdf"
@@ -2404,17 +2411,17 @@ class Ventana(QMainWindow):
             error = e
         QApplication.restoreOverrideCursor()
         if error:
-            QMessageBox.critical(self, "Trazo", f"No se exportó.\n\n{error}")
+            QMessageBox.critical(self, "Trazo", tr("No se exportó.\n\n{e}", e=error))
         else:
-            self.avisar("Exportado: " + os.path.basename(r))
+            self.avisar(tr("Exportado: ") + os.path.basename(r))
 
     # ----- imágenes
     def menu_exportar(self):
-        self._menu(self.b_exp, [("Todo a PDF…  (Ctrl+E)", self.exportar), None,
-                                ("Copiar página como imagen  (Ctrl+C)", self.copiar_pagina),
-                                ("Copiar un recorte  (Ctrl+Shift+C)", lambda: self.recortar(True)), None,
-                                ("Guardar página como PNG…", self.guardar_pagina),
-                                ("Guardar un recorte como PNG…", lambda: self.recortar(False))])
+        self._menu(self.b_exp, [(tr("Todo a PDF…  (Ctrl+E)"), self.exportar), None,
+                                (tr("Copiar página como imagen  (Ctrl+C)"), self.copiar_pagina),
+                                (tr("Copiar un recorte  (Ctrl+Shift+C)"), lambda: self.recortar(True)), None,
+                                (tr("Guardar página como PNG…"), self.guardar_pagina),
+                                (tr("Guardar un recorte como PNG…"), lambda: self.recortar(False))])
 
     def _imagen(self, i, zona=None):
         self.l.cerrar_texto()
@@ -2427,33 +2434,33 @@ class Ventana(QMainWindow):
             im, error = None, e
         QApplication.restoreOverrideCursor()
         if error:
-            QMessageBox.warning(self, "Trazo", f"No pude crear la imagen.\n\n{error}")
+            QMessageBox.warning(self, "Trazo", tr("No pude crear la imagen.\n\n{e}", e=error))
         return im
 
     def _copiar(self, i, zona=None):
         im = self._imagen(i, zona)
         if im is not None:
             QApplication.clipboard().setImage(im)
-            self.avisar("Recorte copiado · pégalo con Ctrl+V" if zona else f"Página {i + 1} copiada · pégala con Ctrl+V")
+            self.avisar(tr("Recorte copiado · pégalo con Ctrl+V") if zona else tr("Página {n} copiada · pégala con Ctrl+V", n=i + 1))
 
     def _guardar_png(self, i, zona=None):
         im = self._imagen(i, zona)
         if im is None:
             return
         d = self.l.doc
-        base = sin_trazo(os.path.splitext(d.ruta or d.origen or os.path.join(CASA, "Apuntes"))[0])
-        nombre = f"{base} - pág {i + 1}{' (recorte)' if zona else ''}.png"
-        r, _ = QFileDialog.getSaveFileName(self, "Guardar imagen", nombre, "Imagen PNG (*.png)")
+        base = sin_trazo(os.path.splitext(d.ruta or d.origen or os.path.join(CASA, tr("Apuntes")))[0])
+        nombre = tr("{a} - pág {n} (recorte).png" if zona else "{a} - pág {n}.png", a=base, n=i + 1)
+        r, _ = QFileDialog.getSaveFileName(self, tr("Guardar imagen"), nombre, tr("Imagen PNG (*.png)"))
         if not r:
             return
         if not r.lower().endswith(".png"):
             r += ".png"
-            if os.path.exists(r) and QMessageBox.question(self, "Trazo", f"Ya existe {os.path.basename(r)}. ¿Lo reemplazo?") != QMessageBox.Yes:
+            if os.path.exists(r) and QMessageBox.question(self, "Trazo", tr("Ya existe {a}. ¿Lo reemplazo?", a=os.path.basename(r))) != QMessageBox.Yes:
                 return
         if im.save(r, "PNG"):
-            self.avisar("Imagen guardada: " + os.path.basename(r))
+            self.avisar(tr("Imagen guardada: ") + os.path.basename(r))
         else:
-            QMessageBox.critical(self, "Trazo", "No se pudo guardar la imagen en esa carpeta.")
+            QMessageBox.critical(self, "Trazo", tr("No se pudo guardar la imagen en esa carpeta."))
 
     def copiar_pagina(self):
         self._copiar(self.l.pag_centro())
@@ -2469,7 +2476,7 @@ class Ventana(QMainWindow):
             self.herr_previa = v.herr
         self.rec_copiar = copiar
         self.elegir("recorte")
-        self.avisar("Arrastra sobre la parte que quieres · Esc cancela", 5000)
+        self.avisar(tr("Arrastra sobre la parte que quieres · Esc cancela"), 5000)
 
     def cancelar_recorte(self):
         v = self.l
@@ -2481,7 +2488,7 @@ class Ventana(QMainWindow):
 
     def _recorte_listo(self, i, zona):
         if zona.width() < 5 or zona.height() < 5:
-            return self.avisar("Muy pequeño: arrastra un poco más")
+            return self.avisar(tr("Muy pequeño: arrastra un poco más"))
         self.elegir(self.herr_previa)
         (self._copiar if self.rec_copiar else self._guardar_png)(i, zona)
 
@@ -2495,7 +2502,7 @@ class Ventana(QMainWindow):
             return self.abrir(r)
         im = QImage(r)
         if im.isNull():
-            return self.avisar("No pude leer esa imagen")
+            return self.avisar(tr("No pude leer esa imagen"))
         self.elegir("seleccion")
         self.l.pegar_imagen(im)
 
@@ -2508,6 +2515,7 @@ class Ventana(QMainWindow):
         except (OSError, ValueError):
             pass
         v = self.l
+        self.idioma = d.get("idioma", idioma.actual)
         self.sim_conf = d.get("simulacro", [30, 1, 10])
         self.recientes = d.get("recientes", [])
         v.auto = d.get("auto", True)
@@ -2530,7 +2538,7 @@ class Ventana(QMainWindow):
         v = self.l
         os.makedirs(DIR_CONF, exist_ok=True)
         with open(os.path.join(DIR_CONF, "ajustes.json"), "w", encoding="utf-8") as f:
-            json.dump(dict(simulacro=self.sim_conf, paleta=self.tema.nombre, acento=self.tema.acento, noche=bool(v.noche), vel=v.vel, suave=v.suave, figura_min=formas.TAM_MIN, memoria_mb=v.ren.limite >> 20, recientes=self.recientes, auto=v.auto, dedo_dibuja=v.dedo_dibuja, borr_entero=v.borr_entero, radio_borr=v.radio_borr, ancho=v.ancho,
+            json.dump(dict(idioma=self.idioma, simulacro=self.sim_conf, paleta=self.tema.nombre, acento=self.tema.acento, noche=bool(v.noche), vel=v.vel, suave=v.suave, figura_min=formas.TAM_MIN, memoria_mb=v.ren.limite >> 20, recientes=self.recientes, auto=v.auto, dedo_dibuja=v.dedo_dibuja, borr_entero=v.borr_entero, radio_borr=v.radio_borr, ancho=v.ancho,
                            color={k: c.name(QColor.HexArgb) for k, c in v.color.items()}), f, indent=1, ensure_ascii=False)
 
     def closeEvent(self, e):
@@ -2591,6 +2599,36 @@ def autoprueba(app, salida):
     return int(texto != "bien")
 
 
+def elegir_idioma(app, tema):
+    """La primera vez pregunta el idioma y lo recuerda; después solo lo lee."""
+    ruta, d = os.path.join(DIR_CONF, "ajustes.json"), {}
+    try:
+        with open(ruta, encoding="utf-8") as f:
+            d = json.load(f)
+    except (OSError, ValueError):
+        pass
+    if d.get("idioma") not in idioma.IDIOMAS:
+        tema.poner(d.get("paleta", "Serpantinum"), d.get("acento"))
+        m = QMessageBox()
+        m.setWindowTitle("Trazo")
+        m.setStyleSheet(tema.qss())
+        m.setText("Elige tu idioma\nChoose your language")
+        bs = {k: m.addButton(n, QMessageBox.ActionRole) for k, n in idioma.IDIOMAS.items()}
+        propio = idioma.del_sistema()
+        m.setDefaultButton(bs[propio])
+        m.setEscapeButton(bs[propio])              # cerrar la pregunta: el del sistema
+        m.exec()
+        d["idioma"] = next((k for k, b in bs.items() if b is m.clickedButton()), propio)
+        try:
+            os.makedirs(DIR_CONF, exist_ok=True)
+            with open(ruta + ".tmp", "w", encoding="utf-8") as f:
+                json.dump(d, f, indent=1, ensure_ascii=False)
+            os.replace(ruta + ".tmp", ruta)
+        except OSError:
+            pass                                   # volverá a preguntar
+    idioma.poner(app, d["idioma"])
+
+
 def main():
     if WINDOWS:                             # para que la barra de tareas muestre el icono de Trazo
         import ctypes
@@ -2603,7 +2641,11 @@ def main():
     app.setWindowIcon(QIcon(os.path.join(AQUI, "trazo.svg")))
     if WINDOWS or MAC:
         app.setStyle("Fusion")              # el estilo nativo ignora parte de los colores
-    v = Ventana(Tema())
+    tema = Tema()
+    app.setQuitOnLastWindowClosed(False)    # al responder el idioma todavía no hay ventana
+    elegir_idioma(app, tema)
+    app.setQuitOnLastWindowClosed(True)
+    v = Ventana(tema)
     v.show()
     args = [a for a in app.arguments()[1:] if not a.startswith("-")]
     app.ventana = v

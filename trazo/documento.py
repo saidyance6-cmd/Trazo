@@ -16,6 +16,7 @@ from PySide6.QtGui import (QColor, QFont, QFontMetricsF, QImage, QPageLayout, QP
 from PySide6.QtPdf import QPdfDocument, QPdfDocumentRenderOptions
 
 from . import __version__
+from .idioma import tr
 from .noche import color_noche, imagen_noche
 
 CREADOR = "Trazo " + __version__
@@ -395,7 +396,7 @@ def _poner_debajo(capa, fondo, pares, final):
         r = subprocess.run(["qpdf", capa, "--underlay", fondo, "--to=" + ",".join(str(a) for a, _ in pares),
                             "--from=" + ",".join(str(b) for _, b in pares), "--", final], capture_output=True, text=True)
     except FileNotFoundError:
-        raise RuntimeError("Falta pikepdf o qpdf para exportar.") from None
+        raise RuntimeError(tr("Falta pikepdf o qpdf para exportar.")) from None
     if r.returncode not in (0, 3):    # 3 = solo avisos
         raise RuntimeError(r.stderr.strip()[-300:])
 
@@ -478,7 +479,7 @@ class Documento:
     def _abrir_pdf(cls, ruta):
         d = QPdfDocument()
         if d.load(ruta) != QPdfDocument.Error.None_:
-            raise ValueError("No pude leer el PDF (¿dañado o con contraseña?)")
+            raise ValueError(tr("No pude leer el PDF (¿dañado o con contraseña?)"))
         doc = cls()
         doc.pdf = doc.origen = ruta
         doc.paginas = []
@@ -495,12 +496,12 @@ class Documento:
             datos = gzip.decompress(datos)
         raiz, reparado = leer_xml(datos)
         if raiz.tag != "xournal":
-            raise ValueError("No es un archivo de Xournal++")
+            raise ValueError(tr("No es un archivo de Xournal++"))
         doc = cls()
         doc.origen = ruta
         doc.repaso, doc.sim_id = raiz.get("trazoRepaso") == "1", raiz.get("trazoSim")
         if reparado:
-            doc.avisos.append("El archivo tenía caracteres dañados y lo reparé. Guárdalo para dejarlo bien.")
+            doc.avisos.append(tr("El archivo tenía caracteres dañados y lo reparé. Guárdalo para dejarlo bien."))
         if raiz.get("creator", "").startswith("Trazo"):
             doc.ruta = ruta
         carpeta = base or os.path.dirname(ruta)
@@ -544,7 +545,7 @@ class Documento:
                         if nuevo:
                             doc.intento.add(id(pag.elementos[-1]))
                     except (ValueError, TypeError) as e:
-                        doc.avisos.append(f"Un elemento de la página {len(doc.paginas) + 1} no se pudo leer: {e}")
+                        doc.avisos.append(tr("Un elemento de la página {n} no se pudo leer: {e}", n=len(doc.paginas) + 1, e=e))
             pag.capas = pag.capas or [{}]
             doc.paginas.append(pag)
         if not doc.paginas:
@@ -601,7 +602,7 @@ class Documento:
         try:
             ET.fromstring(xml)         # nunca decir "Guardado" de algo que después no abre
         except ET.ParseError as e:
-            raise ValueError(f"El archivo no se podría volver a abrir ({e}). El anterior sigue intacto.") from None
+            raise ValueError(tr("El archivo no se podría volver a abrir ({e}). El anterior sigue intacto.", e=e)) from None
         datos = gzip.compress(xml, 6)
         # primero a un temporal: si algo falla, el archivo anterior queda entero
         tmp = os.path.join(os.path.dirname(ruta), "." + os.path.basename(ruta) + ".tmp")
@@ -618,7 +619,7 @@ class Documento:
     def _fondo_pdf(self, p, k, z):
         d = QPdfDocument()
         if d.load(self.pdf) != QPdfDocument.Error.None_:
-            raise ValueError(f"No pude leer el PDF de fondo: {self.pdf}")
+            raise ValueError(tr("No pude leer el PDF de fondo: {a}", a=self.pdf))
         W, H = round(p.bw * k), round(p.bh * k)
         r = QRect(round(z.x() * k), round(z.y() * k), round(z.width() * k), round(z.height() * k))
         out = QImage(r.size(), QImage.Format_RGB32)
@@ -664,9 +665,9 @@ class Documento:
     def exportar_pdf(self, ruta):
         """Los trazos van como vectores sobre el PDF original, que no pierde calidad."""
         if self.pdf and os.path.abspath(ruta) == os.path.abspath(self.pdf):
-            raise ValueError("Ese es el PDF original; elige otro nombre.")
+            raise ValueError(tr("Ese es el PDF original; elige otro nombre."))
         if self.falta_pdf:
-            raise ValueError(f"No encuentro el PDF de fondo: {self.pdf}")
+            raise ValueError(tr("No encuentro el PDF de fondo: {a}", a=self.pdf))
         with tempfile.TemporaryDirectory() as t:
             capa, final = os.path.join(t, "capa.pdf"), os.path.join(t, "final.pdf")
             wr = QPdfWriter(capa)

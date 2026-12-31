@@ -6,6 +6,7 @@ import time
 from PySide6.QtCore import QLockFile
 
 from .documento import sin_trazo
+from .idioma import tr
 from .plataforma import DIR_DATOS
 
 ARCHIVO = os.path.join(DIR_DATOS, "simulacros.json")
@@ -101,7 +102,7 @@ def guardar(reg):
     os.makedirs(os.path.dirname(ARCHIVO), exist_ok=True)
     cerrojo = QLockFile(ARCHIVO + ".lock")        # otra ventana puede estar guardando el suyo
     if not cerrojo.tryLock(2000) and cerrojo.error() == QLockFile.LockError.LockFailedError:
-        raise OSError("otra ventana está usando el historial")
+        raise OSError(tr("otra ventana está usando el historial"))
     try:
         l = [r for r in _leer() if r["id"] != reg["id"]] + [reg]
         l.sort(key=lambda r: r["id"])

@@ -2,7 +2,7 @@
 
 Apuntes a mano sobre PDF para **Linux, Windows y macOS**, con reconocimiento de figuras y simulacros con tiempo.
 
-*Handwritten notes on PDFs with shape recognition and timed practice exams. The interface is in Spanish.*
+*Handwritten notes on PDFs with shape recognition and timed practice exams. The interface is available in Spanish and English: it asks the first time you open it.*
 
 [![Descargar para Windows](https://img.shields.io/badge/Descargar-Windows-0078D4?style=for-the-badge)](https://github.com/saidyance6-cmd/Trazo/releases/latest/download/Trazo-Windows.zip)
 [![Descargar para macOS](https://img.shields.io/badge/Descargar-Mac-444444?style=for-the-badge)](https://github.com/saidyance6-cmd/Trazo/releases/latest/download/Trazo-macOS.zip)
@@ -85,6 +85,7 @@ python empaquetar.py         # programa listo para tu sistema
 | `trazo/documento.py` | Lectura y escritura de `.xopp`, exportación |
 | `trazo/motor.py` | Proceso que dibuja el PDF |
 | `trazo/formas.py` | Reconocimiento de figuras |
+| `trazo/idioma.py` | Textos en inglés |
 | `trazo/simulacro.py` | Reloj e historial |
 | `trazo/noche.py`, `trazo/plataforma.py` | Modo noche; diferencias entre sistemas |
 
