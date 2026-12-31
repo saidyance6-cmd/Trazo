@@ -15,6 +15,7 @@ Descomprime el archivo y abre **Trazo**. No hace falta instalar nada más. En Ma
 ## Qué hace
 
 - **Figuras:** dibujas a mano una línea, flecha, triángulo, rectángulo, círculo o elipse y queda bien hecha. `Ctrl+Z` devuelve tu dibujo.
+- **El lápiz escribe y el dedo mueve la hoja**, para que la palma no raye. Si no tienes lápiz, cámbialo en *Ajustes*.
 - **Lápiz con presión**, resaltador, borrador por partes o entero, texto e imágenes pegadas.
 - **Simulacro con tiempo:** tapa lo que ya resolviste, mide cuánto tardas en cada problema y guarda cuáles debes repetir.
 - **Modo repaso:** esconde tu solución para intentarlo de nuevo y comparar.
@@ -62,7 +63,9 @@ En macOS, `Ctrl` es `⌘`.
 
 ## Tus archivos
 
-Trazo guarda en `.xopp`, el formato de [Xournal++](https://xournalpp.github.io/), y nunca escribe sobre el PDF ni sobre un `.xopp` creado por otro programa: guarda aparte, como `nombre (Trazo).xopp`. El `.xopp` solo guarda la ubicación del PDF, así que no lo muevas ni lo borres.
+Trazo guarda en `.xopp`, el formato de [Xournal++](https://xournalpp.github.io/), y nunca escribe sobre el PDF ni sobre un `.xopp` creado por otro programa: guarda aparte, como `nombre (Trazo).xopp`. El `.xopp` no contiene el PDF, solo su ubicación: no lo borres. Si lo mueves, Trazo lo busca junto a tus apuntes o te pregunta dónde está.
+
+Mientras escribes hace una copia de recuperación cada 20 segundos (cada 10 durante un simulacro). Si se apaga la PC, al volver a abrir el archivo te ofrece recuperarla, con el reloj del simulacro incluido.
 
 Las páginas con espacio extra se ven descuadradas en Xournal++.
 

@@ -47,3 +47,20 @@ def crear_pdf(ruta, paginas=6):
                 texto(132, y + 66, "5", 9)
         g.restore()
     g.end()
+
+
+def pdf_con_cajas(ruta, extra, padre=""):
+    """PDF mínimo hecho a mano, para poder ponerle CropBox, TrimBox o Rotate."""
+    dib = (b"0.8 0.9 1 rg 0 0 600 800 re f 0 0 0 RG 3 w 60 90 480 620 re S 0.8 0 0 rg 120 520 90 60 re f "
+           b"0 0.5 0 rg 330 200 40 140 re f 0 0 0.7 RG 100 150 m 500 650 l S")
+    objs = [b"<</Type/Catalog/Pages 2 0 R>>", f"<</Type/Pages/Kids[3 0 R]/Count 1/MediaBox[0 0 600 800]{padre}>>".encode(),
+            f"<</Type/Page/Parent 2 0 R/Contents 4 0 R/Resources<<>>{extra}>>".encode(),
+            b"<</Length %d>>\nstream\n" % len(dib) + dib + b"\nendstream"]
+    out, pos = b"%PDF-1.4\n", []
+    for n, o in enumerate(objs, 1):
+        pos.append(len(out))
+        out += b"%d 0 obj\n" % n + o + b"\nendobj\n"
+    x = len(out)
+    out += b"xref\n0 5\n0000000000 65535 f \n" + b"".join(b"%010d 00000 n \n" % p for p in pos)
+    with open(ruta, "wb") as f:
+        f.write(out + b"trailer\n<</Size 5/Root 1 0 R>>\nstartxref\n%d\n%%%%EOF\n" % x)

@@ -2,8 +2,10 @@
 import base64
 import copy
 import gzip
+import json
 import math
 import os
+import re
 import subprocess
 import tempfile
 import xml.etree.ElementTree as ET
@@ -17,6 +19,27 @@ from . import __version__
 from .noche import color_noche, imagen_noche
 
 CREADOR = "Trazo " + __version__
+NO_XML = re.compile(r"[^\t\n\r\x20-\ud7ff\ue000-\ufffd\U00010000-\U0010ffff]")
+
+
+def limpiar(t):
+    """Quita los caracteres invisibles que XML no admite: con uno solo, el .xopp ya no abriría."""
+    return NO_XML.sub("", re.sub("\r\n?|\x0b|\x0c", "\n", t))
+
+
+def leer_xml(datos):
+    """Devuelve (raíz, reparado). Trazo 1.2.0 podía guardar caracteres prohibidos: se rescata lo demás."""
+    try:
+        return ET.fromstring(datos), False
+    except ET.ParseError:
+        t = datos.decode("utf-8", "replace")
+        t = re.sub(r"&#(\d{1,7});", lambda m: "" if int(m[1]) > 0x10ffff or NO_XML.match(chr(int(m[1]))) else m[0], t)
+        return ET.fromstring(NO_XML.sub("", t).encode()), True
+
+
+def sin_trazo(base):
+    """'hoja (Trazo)' y 'hoja (Trazo 2)' son apuntes de 'hoja'."""
+    return re.sub(r" \(Trazo(?: \d+)?\)$", "", base)
 
 
 def color_xopp(s, defecto="#000000ff"):
@@ -191,7 +214,7 @@ class Trazo:
 
 def nuevo_texto(texto, x, y, tam, color, capa=0, fuente="Sans"):
     n = ET.Element("text", font=fuente, size="%.6g" % tam, x="%.8g" % x, y="%.8g" % y, color=a_xopp(color))
-    n.text = texto
+    n.text = limpiar(texto)
     return Otro(n, capa)
 
 
@@ -292,6 +315,57 @@ class Otro:
         return self.nodo
 
 
+def _caja_visible(leer):
+    """Lo que se ve de una página: CropBox dentro de MediaBox, como lo dibuja el visor."""
+    def norma(c):
+        x0, y0, x1, y1 = (float(v) for v in c)
+        return [min(x0, x1), min(y0, y1), max(x0, x1), max(y0, y1)]
+    m = norma(leer("/MediaBox") or [0, 0, 612, 792])
+    c = norma(leer("/CropBox") or m)
+    r = [max(m[0], c[0]), max(m[1], c[1]), min(m[2], c[2]), min(m[3], c[3])]
+    return r if r[2] > r[0] and r[3] > r[1] else m
+
+
+CAJAS = ("/MediaBox", "/CropBox", "/TrimBox", "/ArtBox", "/BleedBox")
+
+
+def _igualar_cajas(fondo, paginas, salida):
+    """Para qpdf, que encaja la TrimBox en vez de lo que se ve. Devuelve el PDF que hay que usar."""
+    r = subprocess.run(["qpdf", "--json=2", "--json-key=pages", "--json-key=qpdf", fondo], capture_output=True)
+    if r.returncode not in (0, 3):
+        raise RuntimeError(r.stderr.decode("utf-8", "replace").strip()[-300:])
+    j = json.loads(r.stdout)
+    cab, objs = j["qpdf"]
+
+    def ver(v):
+        while isinstance(v, str) and re.fullmatch(r"\d+ \d+ R", v):
+            v = objs.get("obj:" + v, {}).get("value")
+        return v
+
+    cambios = {}
+    for n in set(paginas):
+        ref = j["pages"][n - 1]["object"]
+        pag = ver(ref)
+
+        def leer(k):
+            q, vistos = pag, 0
+            while isinstance(q, dict) and vistos < 50:
+                if q.get(k) is not None:
+                    return [ver(x) for x in ver(q[k])]
+                q, vistos = ver(q.get("/Parent")), vistos + 1
+        caja = _caja_visible(leer)
+        if any(leer(k) not in (None, caja) for k in CAJAS):
+            cambios["obj:" + ref] = {"value": {**pag, **{k: caja for k in CAJAS}}}
+    if not cambios:
+        return fondo
+    with open(salida + ".json", "w", encoding="utf-8") as f:
+        json.dump({"qpdf": [cab, cambios]}, f)
+    r = subprocess.run(["qpdf", fondo, "--update-from-json=" + salida + ".json", salida], capture_output=True, text=True)
+    if r.returncode not in (0, 3):
+        raise RuntimeError(r.stderr.strip()[-300:])
+    return salida
+
+
 def _poner_debajo(capa, fondo, pares, final):
     """Pone las páginas del PDF original debajo de los trazos. pares: (página de la capa, página del fondo)."""
     try:
@@ -301,10 +375,23 @@ def _poner_debajo(capa, fondo, pares, final):
     if pikepdf:
         with pikepdf.open(capa) as c, pikepdf.open(fondo) as f:
             for a, b in pares:
-                c.pages[a - 1].add_underlay(f.pages[b - 1])
+                hoja, pag = c.pages[a - 1], f.pages[b - 1]
+
+                def leer(k):
+                    q = pag.obj
+                    for _ in range(50):
+                        if q is None or k in q:
+                            break
+                        q = q.get("/Parent")
+                    return None if q is None or k not in q else list(q[k])
+                caja = _caja_visible(leer)
+                for k in CAJAS:
+                    pag.obj[k] = pikepdf.Array(caja)
+                hoja.add_underlay(pag, pikepdf.Rectangle(hoja.mediabox))
             c.save(final)
         return
     try:
+        fondo = _igualar_cajas(fondo, [b for _, b in pares], final + ".fondo.pdf")
         r = subprocess.run(["qpdf", capa, "--underlay", fondo, "--to=" + ",".join(str(a) for a, _ in pares),
                             "--from=" + ",".join(str(b) for _, b in pares), "--", final], capture_output=True, text=True)
     except FileNotFoundError:
@@ -376,6 +463,7 @@ class Documento:
         self.ruta = None       # dónde se guarda
         self.origen = None     # archivo que se abrió
         self.avisos = []
+        self.intento, self.repaso, self.sim_id = set(), False, None    # solo en copias de recuperación
 
     # ---------- abrir ----------
     @classmethod
@@ -405,11 +493,14 @@ class Documento:
             datos = f.read()
         if datos[:2] == b"\x1f\x8b":
             datos = gzip.decompress(datos)
-        raiz = ET.fromstring(datos)
+        raiz, reparado = leer_xml(datos)
         if raiz.tag != "xournal":
             raise ValueError("No es un archivo de Xournal++")
         doc = cls()
         doc.origen = ruta
+        doc.repaso, doc.sim_id = raiz.get("trazoRepaso") == "1", raiz.get("trazoSim")
+        if reparado:
+            doc.avisos.append("El archivo tenía caracteres dañados y lo reparé. Guárdalo para dejarlo bien.")
         if raiz.get("creator", "").startswith("Trazo"):
             doc.ruta = ruta
         carpeta = base or os.path.dirname(ruta)
@@ -437,6 +528,7 @@ class Documento:
             for i, nc in enumerate(np.findall("layer")):
                 pag.capas.append(dict(nc.attrib))
                 for n in nc:
+                    nuevo = n.attrib.pop("trazoIntento", None)
                     try:
                         if n.tag == "stroke":
                             v = [float(x) for x in (n.text or "").split()]
@@ -449,6 +541,8 @@ class Documento:
                                                        n.get("tool", "pen"), w[1:], at, i))
                         else:
                             pag.elementos.append(Otro(n, i))
+                        if nuevo:
+                            doc.intento.add(id(pag.elementos[-1]))
                     except (ValueError, TypeError) as e:
                         doc.avisos.append(f"Un elemento de la página {len(doc.paginas) + 1} no se pudo leer: {e}")
             pag.capas = pag.capas or [{}]
@@ -456,12 +550,39 @@ class Documento:
         if not doc.paginas:
             doc.paginas = [pagina_nueva()]
         if doc.pdf and not os.path.exists(doc.pdf):
-            doc.avisos.append(f"No encuentro el PDF de fondo: {doc.pdf}")
+            # quizá se movió junto con los apuntes
+            cerca = os.path.join(carpeta, re.split(r"[\\/]", doc.pdf)[-1])
+            if doc.sirve_pdf(cerca):
+                doc.pdf = cerca
         return doc
 
+    @property
+    def falta_pdf(self):
+        return bool(self.pdf) and not os.path.exists(self.pdf) and any(p.pdf is not None for p in self.paginas)
+
+    def sirve_pdf(self, ruta):
+        """True si ese PDF se puede leer y tiene todas las páginas que usan los apuntes."""
+        d = QPdfDocument()
+        bien = os.path.exists(ruta) and d.load(ruta) == QPdfDocument.Error.None_
+        bien = bien and d.pageCount() > max((p.pdf for p in self.paginas if p.pdf is not None), default=0)
+        d.close()
+        return bien
+
     # ---------- guardar ----------
-    def escribir(self, ruta, paginas=None):
+    def escribir(self, ruta, paginas=None, intento=(), repaso=False, sim=None):
+        """intento, repaso y sim: solo para las copias de recuperación."""
         raiz = ET.Element("xournal", creator=CREADOR, fileversion="4")
+        if repaso:
+            raiz.set("trazoRepaso", "1")
+        if sim:
+            raiz.set("trazoSim", str(sim))
+
+        def nodo(e):
+            n = e.xml()
+            if id(e) in intento:
+                t, n = n.text, ET.Element(n.tag, {**n.attrib, "trazoIntento": "1"})
+                n.text = t
+            return n
         ET.SubElement(raiz, "title").text = "Xournal++ document - see https://xournalpp.github.io/"
         primero = True
         for pag in paginas or self.paginas:
@@ -475,8 +596,13 @@ class Documento:
             ET.SubElement(np, "background", f)
             for i, at in enumerate(pag.capas):
                 nc = ET.SubElement(np, "layer", at)
-                nc.extend(e.xml() for e in pag.elementos if e.capa == i)
-        datos = gzip.compress(b'<?xml version="1.0" standalone="no"?>\n' + ET.tostring(raiz, "utf-8"), 6)
+                nc.extend(nodo(e) for e in pag.elementos if e.capa == i)
+        xml = b'<?xml version="1.0" standalone="no"?>\n' + ET.tostring(raiz, "utf-8")
+        try:
+            ET.fromstring(xml)         # nunca decir "Guardado" de algo que después no abre
+        except ET.ParseError as e:
+            raise ValueError(f"El archivo no se podría volver a abrir ({e}). El anterior sigue intacto.") from None
+        datos = gzip.compress(xml, 6)
         # primero a un temporal: si algo falla, el archivo anterior queda entero
         tmp = os.path.join(os.path.dirname(ruta), "." + os.path.basename(ruta) + ".tmp")
         try:
@@ -539,6 +665,8 @@ class Documento:
         """Los trazos van como vectores sobre el PDF original, que no pierde calidad."""
         if self.pdf and os.path.abspath(ruta) == os.path.abspath(self.pdf):
             raise ValueError("Ese es el PDF original; elige otro nombre.")
+        if self.falta_pdf:
+            raise ValueError(f"No encuentro el PDF de fondo: {self.pdf}")
         with tempfile.TemporaryDirectory() as t:
             capa, final = os.path.join(t, "capa.pdf"), os.path.join(t, "final.pdf")
             wr = QPdfWriter(capa)

@@ -3,6 +3,9 @@ import json
 import os
 import time
 
+from PySide6.QtCore import QLockFile
+
+from .documento import sin_trazo
 from .plataforma import DIR_DATOS
 
 ARCHIVO = os.path.join(DIR_DATOS, "simulacros.json")
@@ -20,6 +23,15 @@ class Simulacro:
         self.actual, self.usado, self.pausado, self.fin = primero, 0.0, False, False
         self.t = reloj()
         self.datos = dict(id=time.time(), fecha=time.strftime("%Y-%m-%d %H:%M"), archivo=archivo, minutos=minutos)
+
+    @classmethod
+    def reanudar(cls, reg, reloj=time.monotonic):
+        """Sigue uno interrumpido, en pausa para que el reloj no corra mientras te ubicas."""
+        s = cls(reg["archivo"], reg["minutos"], 1, 1, reloj)
+        s.probs = {int(n): dict(p) for n, p in reg["problemas"].items()}
+        s.datos = {k: v for k, v in reg.items() if k not in ("usado", "problemas", "en_curso", "actual")}
+        s.usado, s.actual, s.pausado = float(reg["usado"]), reg["actual"], True
+        return s
 
     def avanzar(self):
         """Suma lo transcurrido al total y al problema en curso."""
@@ -58,16 +70,24 @@ class Simulacro:
 
     def registro(self):
         return {**self.datos, "usado": round(self.usado),
-                "problemas": {str(n): {**p, "seg": round(p["seg"])} for n, p in self.probs.items()}}
+                "problemas": {str(n): {**p, "seg": round(p["seg"])} for n, p in self.probs.items()},
+                **({} if self.fin else {"en_curso": True, "actual": self.actual})}
 
 
 def leer():
+    try:
+        return _leer()
+    except OSError:
+        return []
+
+
+def _leer():
     try:
         with open(ARCHIVO, encoding="utf-8") as f:
             return json.load(f)
     except FileNotFoundError:
         return []
-    except (OSError, ValueError):
+    except ValueError:
         # no se pisa un historial dañado: se aparta
         try:
             os.replace(ARCHIVO, ARCHIVO + ".dañado")
@@ -78,17 +98,30 @@ def leer():
 
 def guardar(reg):
     """Agrega o actualiza un simulacro del historial."""
-    l = [r for r in leer() if r["id"] != reg["id"]] + [reg]
-    l.sort(key=lambda r: r["id"])
     os.makedirs(os.path.dirname(ARCHIVO), exist_ok=True)
-    with open(ARCHIVO + ".tmp", "w", encoding="utf-8") as f:
-        json.dump(l, f, ensure_ascii=False, indent=1)
-    os.replace(ARCHIVO + ".tmp", ARCHIVO)
+    cerrojo = QLockFile(ARCHIVO + ".lock")        # otra ventana puede estar guardando el suyo
+    if not cerrojo.tryLock(2000) and cerrojo.error() == QLockFile.LockError.LockFailedError:
+        raise OSError("otra ventana está usando el historial")
+    try:
+        l = [r for r in _leer() if r["id"] != reg["id"]] + [reg]
+        l.sort(key=lambda r: r["id"])
+        with open(ARCHIVO + ".tmp", "w", encoding="utf-8") as f:
+            json.dump(l, f, ensure_ascii=False, indent=1)
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(ARCHIVO + ".tmp", ARCHIVO)
+    finally:
+        cerrojo.unlock()
+
+
+def en_curso(clave):
+    """El simulacro interrumpido con ese id, o None."""
+    return next((r for r in leer() if str(r["id"]) == str(clave) and r.get("en_curso")), None)
 
 
 def por_repetir(lista):
     """Problemas cuyo último resultado fue mal, con duda o sin resolver: [(archivo, n, motivo, pag)]."""
-    base = lambda a: os.path.splitext(a)[0].removesuffix(" (Trazo)")   # el PDF y su .xopp son el mismo libro
+    base = lambda a: sin_trazo(os.path.splitext(a)[0])   # el PDF y su .xopp son el mismo libro
     ult = {}
     for r in lista:
         for n, p in r["problemas"].items():

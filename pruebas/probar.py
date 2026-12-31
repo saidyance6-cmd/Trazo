@@ -1,8 +1,11 @@
 """Pruebas de Trazo en Linux, Windows y macOS:  python pruebas/probar.py"""
 import faulthandler
+import gzip
 import math
 import os
 import random
+import shutil
+import subprocess
 import sys
 import tempfile
 import time
@@ -15,16 +18,16 @@ sys.path[:0] = [os.path.dirname(AQUI), AQUI]
 
 def cargar():
     """Las importaciones van aquí: el proceso del PDF también lee este archivo al arrancar."""
-    global QApplication, QColor, QEvent, QImage, QMouseEvent, QPdfDocument, QPoint, QPointF, QPointingDevice, QTabletEvent, QTest, Qt
-    global Documento, Tema, Ventana, crear_pdf, app, plataforma, reconocer, simulacro, tmp, ventana
-    from PySide6.QtCore import QEvent, QPoint, QPointF, Qt
-    from PySide6.QtGui import QColor, QImage, QMouseEvent, QPointingDevice, QTabletEvent
+    global QApplication, QColor, QEvent, QImage, QPainter, QMouseEvent, QPdfDocument, QPoint, QPointF, QPointingDevice, QTabletEvent, QTest, Qt
+    global QMessageBox, QTimer, Documento, Tema, Ventana, crear_pdf, pdf_con_cajas, nuevo_texto, Trazo, app, plataforma, reconocer, simulacro, tmp, ventana
+    from PySide6.QtCore import QEvent, QPoint, QPointF, Qt, QTimer
+    from PySide6.QtGui import QColor, QImage, QMouseEvent, QPainter, QPointingDevice, QTabletEvent
     from PySide6.QtPdf import QPdfDocument
     from PySide6.QtTest import QTest
-    from PySide6.QtWidgets import QApplication
-    from ejemplo import crear_pdf
+    from PySide6.QtWidgets import QApplication, QMessageBox
+    from ejemplo import crear_pdf, pdf_con_cajas
     from trazo import plataforma, simulacro, ventana
-    from trazo.documento import Documento
+    from trazo.documento import Documento, Trazo, nuevo_texto
     from trazo.formas import reconocer
     from trazo.ventana import Tema, Ventana
     app = QApplication(["trazo"])
@@ -56,9 +59,9 @@ def mano(v, n=30):
     return out + [v[-1]]
 
 
-def diferencia(a, b):
-    """Puntos distintos a un cuarto de tamaño: ignora el suavizado de los bordes."""
-    a, b = (q.scaled(a.width() // 4, a.height() // 4, Qt.IgnoreAspectRatio, Qt.SmoothTransformation) for q in (a, b))
+def diferencia(a, b, n=4):
+    """Puntos distintos a 1/n de tamaño: ignora el suavizado de los bordes."""
+    a, b = (q.scaled(a.width() // n, a.height() // n, Qt.IgnoreAspectRatio, Qt.SmoothTransformation) for q in (a, b))
     return sum(abs(a.pixelColor(x, y).lightness() - b.pixelColor(x, y).lightness()) > 45 for x in range(a.width()) for y in range(a.height()))
 
 
@@ -159,7 +162,6 @@ class App(unittest.TestCase):
             a = d.imagen(i, None, 72)
             b = QImage(a.size(), QImage.Format_RGB32)
             b.fill(Qt.white)
-            from PySide6.QtGui import QPainter
             g = QPainter(b)
             g.drawImage(0, 0, q.render(i, a.size()))
             g.end()
@@ -212,19 +214,339 @@ class App(unittest.TestCase):
         self.assertEqual(a, self.v.doc.imagen(0))
         self.w.alternar_noche()
 
+    # ----- no perder trabajo
+    def zigzag(self, x, y):
+        self.arrastrar([(x, y), (x + 30, y + 80), (x + 80, y + 10)])
+
+    def responder(self, w, *rs):
+        """Contesta las preguntas de Trazo y anota cuáles hizo."""
+        rs, hechas = list(rs), []
+        w._preguntar = lambda t, *b: (hechas.append(t), rs.pop(0))[1]
+        return hechas
+
+    def caer(self, w):
+        """Como si el proceso muriera: la copia queda y su reserva se libera."""
+        w.hilo_auto.join()
+        self.assertIsNone(w.error_auto)
+        w.t_auto.stop()
+        w.t_sim.stop()
+        w.cerrojo.unlock()
+        ruta, w.copia, w.cerrojo, w.sim = w.copia, None, None, None
+        return ruta
+
+    def otra(self):
+        w = Ventana(Tema())
+        w.resize(1000, 760)
+        w.show()
+
+        def cerrar():
+            w.sim = None
+            if w.l.foto:
+                w.fin_repaso(False)
+            w.l.marca = w.l._version()
+            w.close()
+        self.addCleanup(cerrar)
+        return w
+
+    def nuevo_pdf(self, nombre):
+        p = os.path.join(tmp.name, nombre)
+        shutil.copy(self.pdf, p)
+        return p
+
+    def test_texto_con_caracteres_invisibles(self):
+        QApplication.clipboard().setText("Halla\x02 el \x0bárea\x1f ∠ 😀")
+        self.w.pegar()
+        self.v.doc.paginas[1].elementos.append(nuevo_texto("a\x00b\ufffe\ud800c", 50, 50, 12, QColor("black")))
+        x = os.path.join(tmp.name, "invisibles.xopp")
+        self.assertTrue(self.w._guardar_en(x))
+        d = Documento.abrir(x)
+        self.assertEqual(d.paginas[0].elementos[0].nodo.text, "Halla el \nárea ∠ 😀")
+        self.assertEqual(d.paginas[1].elementos[0].nodo.text, "abc")
+
+    def test_rescata_archivos_danados_por_la_1_2_0(self):
+        x = os.path.join(tmp.name, "dañado.xopp")
+        d = Documento.abrir(self.pdf)
+        d.paginas[0].elementos += [Trazo([(1, 2), (30, 40)], 2, QColor("red")), nuevo_texto("holaZZ", 9, 9, 12, QColor("red"))]
+        d.escribir(x)
+        with open(x, "rb") as f:
+            t = gzip.decompress(f.read())
+        with open(x, "wb") as f:
+            f.write(gzip.compress(t.replace(b"ZZ", b"\x02&#55296;")))
+        d = Documento.abrir(x)
+        self.assertEqual((len(d.paginas[0].elementos), d.paginas[0].elementos[1].nodo.text, len(d.avisos)), (2, "hola", 1))
+
+    def test_no_dice_guardado_si_no_abriria(self):
+        x = os.path.join(tmp.name, "intacto.xopp")
+        self.assertTrue(self.w._guardar_en(x))
+        with open(x, "rb") as f:
+            antes = f.read()
+        self.zigzag(300, 300)
+        self.v.doc.paginas[0].elementos[-1].attrs["raro"] = "\x02"
+        dichos, viejo = [], QMessageBox.critical
+        QMessageBox.critical = lambda *a: dichos.append(a)
+        try:
+            self.assertFalse(self.w._guardar_en(x))
+        finally:
+            QMessageBox.critical = viejo
+        with open(x, "rb") as f:
+            self.assertEqual(f.read(), antes)
+        self.assertTrue(dichos and self.v.sucio)
+
     def test_recuperacion(self):
+        p = self.nuevo_pdf("recuperar.pdf")
+        self.w.cargar_ruta(p)
         self.w.elegir("lapiz")
-        self.arrastrar([(300, 300), (330, 380), (380, 310)])
+        self.zigzag(300, 300)
         self.w.autoguardar()
-        self.w.hilo_auto.join()
-        self.assertIsNone(self.w.error_auto)
-        self.assertEqual(len(Documento.abrir(self.w._auto()).paginas[0].elementos), 1)
-        self.w._quitar_auto(self.w._auto())
+        ruta = self.caer(self.w)
+        w = self.otra()
+        self.responder(w, 0)
+        w.cargar_ruta(p)
+        self.assertEqual((len(w.l.doc.paginas[0].elementos), w.l.sucio, w.copia), (1, True, ruta))
+        self.assertTrue(w._guardar_en(os.path.join(tmp.name, "recuperado.xopp")))
+        self.assertFalse(os.path.exists(ruta) or os.path.exists(ruta + ".lock"))
+
+    def test_esc_no_borra_la_recuperacion(self):
+        p = self.nuevo_pdf("esc.pdf")
+        self.w.cargar_ruta(p)
+        self.w.elegir("lapiz")
+        self.zigzag(300, 300)
+        self.w.autoguardar()
+        ruta = self.caer(self.w)
+        w, vistas = self.otra(), []
+
+        def esc():
+            m = app.activeModalWidget()
+            if not isinstance(m, QMessageBox):
+                return QTimer.singleShot(20, esc)
+            vistas.append(m.text())
+            QTest.keyClick(m, Qt.Key_Escape)
+        QTimer.singleShot(20, esc)
+        w.cargar_ruta(p)                      # la pregunta de verdad, con la tecla de verdad
+        self.assertEqual((len(vistas), w.l.doc.paginas[0].elementos), (1, []))
+        self.assertTrue(os.path.exists(ruta))
+        w.l.anotar("els", w.l.doc.paginas[0], [], [])
+        w.autoguardar()                       # y lo nuevo tampoco la pisa
+        w.hilo_auto.join()
+        self.assertNotEqual(w.copia, ruta)
+        self.assertEqual(len(Documento.abrir(ruta).paginas[0].elementos), 1)
+        os.unlink(ruta)
+
+    def test_dos_ventanas_sin_titulo(self):
+        a, b = self.otra(), self.otra()
+        for w, n in ((a, 1), (b, 2)):
+            for _ in range(n):
+                w.l.insertar(0, nuevo_texto("x", 50, 50, 12, QColor("red")))
+            w.autoguardar()
+            w.hilo_auto.join()
+        self.assertNotEqual(a.copia, b.copia)
+        self.assertEqual([len(Documento.abrir(w.copia).paginas[0].elementos) for w in (a, b)], [1, 2])
+        self.assertEqual(self.w._copias(Documento()), [])      # siguen abiertas: no son restos
+        ruta = self.caer(b)
+        self.assertEqual(self.w._copias(Documento()), [ruta])
+        os.unlink(ruta)
+
+    def test_avisa_que_ya_hay_apuntes(self):
+        p = self.nuevo_pdf("hoja [1].pdf")
+        self.w.cargar_ruta(p)
+        self.w.elegir("lapiz")
+        self.zigzag(300, 300)
+        self.assertTrue(self.w.guardar())
+        x = self.v.doc.ruta
+        self.assertEqual(os.path.basename(x), "hoja [1] (Trazo).xopp")
+        w = self.otra()
+        hechas = self.responder(w, 0, 1, 2)
+        w.cargar_ruta(p)
+        self.assertEqual((w.l.doc.ruta, len(w.l.doc.paginas[0].elementos), len(hechas)), (x, 1, 1))
+        w.cargar_ruta(p)                      # empezar de cero: se guarda aparte
+        w.l.insertar(0, nuevo_texto("x", 50, 50, 12, QColor("red")))
+        w.l.insertar(0, nuevo_texto("y", 50, 90, 12, QColor("red")))
+        self.assertTrue(w.guardar())
+        self.assertEqual(os.path.basename(w.l.doc.ruta), "hoja [1] (Trazo 2).xopp")
+        self.assertEqual(len(Documento.abrir(x).paginas[0].elementos), 1)
+        antes = w.l.doc
+        w.cargar_ruta(p)                      # cancelar no cambia nada
+        self.assertIs(w.l.doc, antes)
+
+    def test_simulacro_sobrevive_a_un_apagon(self):
+        """Otro proceso hace un simulacro y muere de golpe; aquí se recupera."""
+        p = self.nuevo_pdf("examen.pdf")
+        r = subprocess.run([sys.executable, os.path.abspath(__file__), "--apagon", tmp.name, p], timeout=90)
+        self.assertEqual(r.returncode, 7)
+        reg = simulacro.leer()[-1]
+        self.assertTrue(reg["en_curso"])
+        self.assertEqual((reg["usado"], reg["problemas"]["1"]["estado"], reg["actual"]), (112, "hecho", 2))
+        w = self.otra()
+        self.responder(w, 0)
+        w.cargar_ruta(p)
+        v, P = w.l, w.l.doc.paginas[0]
+        self.assertTrue(w.sim and w.sim.pausado and v.foto and not v.destapado)
+        self.assertAlmostEqual(w.sim.usado, 112, delta=1)
+        self.assertEqual((len(P.elementos), len(v.tapados)), (6, 1))       # la solución tapada y los 5 trazos nuevos
+        w.pausar_sim()
+        w.sim.t -= 30
+        w.fin_sim(mostrar=False)
+        reg = simulacro.leer()[-1]
+        self.assertFalse("en_curso" in reg)
+        self.assertAlmostEqual(reg["usado"], 142, delta=2)
+        w.fin_repaso(False)
+        self.assertEqual(len(P.elementos), 1)
+
+    # ----- otros fallos
+    def test_exporta_paginas_recortadas(self):
+        casos = {"normal": "", "crop": "/CropBox[50 100 450 700]", "trim": "/TrimBox[40 60 560 740]",
+                 "ambas": "/CropBox[50 100 450 700]/TrimBox[80 140 400 650]", "crop fuera": "/CropBox[-50 100 450 900]/TrimBox[80 140 400 650]",
+                 "girada": "/Rotate 90/CropBox[50 100 450 700]/TrimBox[80 140 400 650]", "girada 270": "/Rotate 270/TrimBox[80 140 400 650]"}
+        modos = [m for m, hay in (("pikepdf", True), ("qpdf", shutil.which("qpdf"))) if hay]
+        try:
+            import pikepdf  # noqa: F401
+        except ImportError:
+            modos.remove("pikepdf")
+        self.assertTrue(modos)
+        for modo in modos:
+            for nombre, extra in list(casos.items()) + [("heredada", None)]:
+                with self.subTest(modo=modo, caso=nombre):
+                    p, s = os.path.join(tmp.name, "caja.pdf"), os.path.join(tmp.name, "caja-s.pdf")
+                    if extra is None:
+                        pdf_con_cajas(p, "/TrimBox[80 140 400 650]", "/CropBox[50 100 450 700]")
+                    else:
+                        pdf_con_cajas(p, extra)
+                    d = Documento.abrir(p)
+                    d.paginas[0].elementos.append(Trazo([(60, 60), (200, 60), (200, 200)], 4, QColor("magenta")))
+                    previo = sys.modules.get("pikepdf")
+                    if modo == "qpdf":
+                        sys.modules["pikepdf"] = None
+                    try:
+                        d.exportar_pdf(s)
+                    finally:
+                        if modo == "qpdf":
+                            sys.modules.pop("pikepdf")
+                            if previo:
+                                sys.modules["pikepdf"] = previo
+                    a, q = d.imagen(0, None, 216), QPdfDocument()
+                    q.load(s)
+                    b = QImage(a.size(), QImage.Format_RGB32)
+                    b.fill(Qt.white)
+                    g = QPainter(b)
+                    g.drawImage(0, 0, q.render(0, a.size()))
+                    g.end()
+                    q.close()
+                    self.assertLess(diferencia(a, b, 12), 5)
+                    self.assertGreater(diferencia(a, b.copy(12, 12, b.width(), b.height()), 12), 15)    # la prueba notaría 4 puntos de descuadre
+
+    def test_el_dedo_mueve_y_el_lapiz_escribe(self):
+        self.w.elegir("lapiz")
+        P, vp = self.v.doc.paginas[0], self.v.viewport()
+        dev = QTest.createTouchDevice()
+
+        def dedo(x, y0, y1):
+            QTest.touchEvent(vp, dev).press(0, QPoint(x, y0)).commit()
+            for k in range(1, 11):
+                QTest.touchEvent(vp, dev).move(0, QPoint(x, y0 + (y1 - y0) * k // 10)).commit()
+            QTest.touchEvent(vp, dev).release(0, QPoint(x, y1)).commit()
+            app.processEvents()
+        antes = self.v.verticalScrollBar().value()
+        dedo(500, 500, 300)
+        self.assertEqual(P.elementos, [])
+        self.assertGreater(self.v.verticalScrollBar().value(), antes + 100)
+        self.v.parar()
+        z = self.v.zoom                        # dos dedos: acercar
+        QTest.touchEvent(vp, dev).press(0, QPoint(450, 300)).press(1, QPoint(550, 300)).commit()
+        QTest.touchEvent(vp, dev).move(0, QPoint(400, 300)).move(1, QPoint(600, 300)).commit()
+        QTest.touchEvent(vp, dev).release(0, QPoint(400, 300)).release(1, QPoint(600, 300)).commit()
+        self.assertAlmostEqual(self.v.zoom / z, 2, delta=.1)
+        self.v.ajustar_ancho()
+        self.v.ir_a(0)
+        self.v.lapiz_en_uso = True             # la palma, mientras se escribe
+        antes = self.v.verticalScrollBar().value()
+        dedo(500, 500, 300)
+        self.v.lapiz_en_uso = False
+        self.assertEqual((self.v.verticalScrollBar().value(), P.elementos), (antes, []))
+        self.v.dedo_dibuja = True              # quien no tiene lápiz puede activarlo
+        dedo(500, 500, 300)
+        self.assertEqual(len(P.elementos), 1)
+
+    def test_borrar_o_deshacer_a_mitad_de_un_arrastre(self):
+        self.w.elegir("lapiz")
+        self.zigzag(300, 300)
+        P, vp = self.v.doc.paginas[0], self.v.viewport()
+        self.w.elegir("seleccion")
+        for tecla in (self.v.borrar_sel, self.v.deshacer, self.v.duplicar_sel, self.v.rehacer):
+            self.v.sel, self.v.sel_pag = list(P.elementos), P
+            c = self.v.caja_sel().center()
+            r = self.v.rect_pag(0)
+            x, y = round(r.x() + c.x() * self.v.zoom), round(r.y() + c.y() * self.v.zoom)
+            QTest.mousePress(vp, Qt.LeftButton, Qt.NoModifier, QPoint(x, y))
+            self.assertIsNotNone(self.v.sel_mov)
+            tecla()
+            p = QPointF(x + 9, y + 9)
+            app.sendEvent(vp, QMouseEvent(QEvent.MouseMove, p, vp.mapToGlobal(p), Qt.NoButton, Qt.LeftButton, Qt.NoModifier))
+            QTest.mouseRelease(vp, Qt.LeftButton, Qt.NoModifier, QPoint(x + 9, y + 9))
+            self.assertEqual((len(P.elementos), self.v.pag_act), (1, None))
+        self.v.borrar_sel()
+        self.assertEqual(P.elementos, [])
+
+    def test_mas_de_400_acciones(self):
+        for i in range(450):
+            self.v.insertar(0, nuevo_texto("x", i, 50, 12, QColor("red")))
+        for _ in range(500):
+            self.v.deshacer()
+        self.assertEqual((len(self.v.doc.paginas[0].elementos), self.v.sucio), (50, True))
+
+    def test_pdf_movido(self):
+        os.makedirs(os.path.join(tmp.name, "a"))
+        os.makedirs(os.path.join(tmp.name, "b"))
+        p = self.nuevo_pdf("a/libro.pdf")
+        d = Documento.abrir(p)
+        x = os.path.join(tmp.name, "a", "libro (Trazo).xopp")
+        d.escribir(x)
+        os.replace(x, os.path.join(tmp.name, "b", "libro (Trazo).xopp"))
+        os.replace(p, os.path.join(tmp.name, "b", "libro.pdf"))
+        x, nuevo = os.path.join(tmp.name, "b", "libro (Trazo).xopp"), os.path.join(tmp.name, "b", "libro.pdf")
+        d = Documento.abrir(x)                 # juntos: lo encuentra solo
+        self.assertEqual((os.path.normcase(d.pdf), d.falta_pdf), (os.path.normcase(nuevo), False))
+        otro = os.path.join(tmp.name, "otro nombre.pdf")
+        os.replace(nuevo, otro)
+        self.assertRaises(ValueError, Documento.abrir(x).exportar_pdf, os.path.join(tmp.name, "no.pdf"))
+        w = self.otra()
+        self.responder(w, 0)
+        viejo = ventana.QFileDialog.getOpenFileName
+        ventana.QFileDialog.getOpenFileName = lambda *a: (otro, "")
+        try:
+            w.cargar_ruta(x)
+        finally:
+            ventana.QFileDialog.getOpenFileName = viejo
+        self.assertEqual((w.l.doc.pdf, w.l.sucio), (otro, True))
+        self.assertTrue(esperar(lambda: w.l.ren.cache))
+
+
+def apagon(carpeta, pdf):
+    """Proceso aparte: resuelve, empieza un simulacro, escribe cinco trazos y muere sin despedirse."""
+    global tmp
+    ventana.DIR_CONF, ventana.DIR_AUTO = os.path.join(carpeta, "conf"), os.path.join(carpeta, "auto")
+    simulacro.ARCHIVO = os.path.join(carpeta, "datos", "simulacros.json")
+    w = Ventana(Tema())
+    w.cargar_ruta(pdf)
+    poner = lambda y: w.l.insertar(0, Trazo([(50, y), (90, y + 30)], 2, QColor("blue")))
+    poner(50)
+    w.empezar_sim(0, 60, 1, 5)
+    for k in range(5):
+        poner(100 + 40 * k)
+    w.sim.t -= 100
+    w.marcar_sim("hecho")
+    w.sim.t -= 12
+    w.tic()
+    w.hilo_auto.join()
+    w.t_auto.timeout.emit()                    # el reloj del autoguardado
+    w.hilo_auto.join()
+    os._exit(7)
 
 
 if __name__ == "__main__":
     faulthandler.dump_traceback_later(240, exit=True)     # si algo se cuelga, dice dónde
     cargar()
+    if "--apagon" in sys.argv:
+        apagon(*sys.argv[-2:])
     r = unittest.main(exit=False, verbosity=2).result
     faulthandler.cancel_dump_traceback_later()
     sys.stdout.flush()
